@@ -58,7 +58,7 @@ from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
 from .agent import SYSTEM_PROMPT, Permissions, ToolError, inside, run_agent_turn, undo_last
-from .imagegen import DEFAULT_STRENGTH, ImageError, build_command, find_sd_cli, generate, image_files
+from .imagegen import ImageError, build_command, find_sd_cli, generate, image_files
 from . import conversations as convs
 from datetime import datetime
 from .help import as_text
@@ -1169,10 +1169,6 @@ class ChatScreen(DentScreen):
             if not reference.is_file():
                 raise ToolError(f"{args['reference']} is not a file in the workspace.")
         try:
-            strength = float(args.get("strength", DEFAULT_STRENGTH))
-        except (TypeError, ValueError):
-            strength = DEFAULT_STRENGTH
-        try:
             files = image_files(settings.image_model, settings.model_path)
         except ImageError as e:
             raise ToolError(str(e)) from e
@@ -1181,7 +1177,7 @@ class ChatScreen(DentScreen):
             raise ToolError("sd-cli is not installed, so no pictures can be made. DEPENDENCIES.md says how "
                             "to build it (scripts/install-sd-cpp.sh).")
         command = build_command(sd, files, prompt, output, shape=args.get("shape") or "square",
-                                reference=reference, strength=strength)
+                                reference=reference)
         self.app.call_from_thread(self._note, "Making the picture. The chat model is unloaded while it works, "
                                   "then it loads again.")
         self.app.stop_chat_server()

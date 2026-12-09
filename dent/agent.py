@@ -75,15 +75,13 @@ TOOLS = [
 IMAGE_TOOL = {"type": "function", "function": {
     "name": "make_image",
     "description": "Make a picture with the image model and save it in the workspace as a .png. Give "
-                   "'reference' to start from an existing image in the workspace. With most models a small "
-                   "strength keeps it close and a large one changes it more. With editing models (FLUX Kontext, "
-                   "FLUX.2 klein) the reference is edited as a whole and strength is ignored. You cannot see the "
-                   "reference, so describe its style and what to change in the prompt. Needs the user's approval.",
+                   "'reference' to edit an existing image in the workspace, or to make something in its style: "
+                   "the whole picture is the starting point. You cannot see the reference, so say in the prompt "
+                   "what to change or what style to use. Needs the user's approval.",
     "parameters": {"type": "object", "properties": {
-        "prompt": {"type": "string", "description": "What to draw, and the style in words."},
+        "prompt": {"type": "string", "description": "What to draw, or what to change, in words."},
         "file": {"type": "string", "description": "Where to save it, relative to the workspace, e.g. 'images/castle.png'."},
-        "reference": {"type": "string", "description": "An image in the workspace to start from. Optional."},
-        "strength": {"type": "number", "description": "0.2 keeps the reference almost as it is, 0.9 changes most of it. Default 0.6."},
+        "reference": {"type": "string", "description": "An image in the workspace to edit. Optional."},
         "shape": {"type": "string", "enum": list(SHAPES), "description": "Default square."}},
         "required": ["prompt", "file"]}}}
 

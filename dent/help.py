@@ -65,15 +65,14 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Limits", "12 tool steps per message. Commands stop after 2 minutes. Paths outside the folder are refused."),
     ]),
     ("Pictures", [
-        ("Image model", "Set in Custom build, or a configuration. Needs sd-cli (see DEPENDENCIES.md)."),
+        ("Image model", "FLUX.2 klein 9B, the same for every configuration. Needs about 10 GiB of GPU memory and "
+                        "sd-cli (see DEPENDENCIES.md)."),
         ("Ask in chat", "\"Make a picture of a lighthouse at dusk, saved as images/lighthouse.png.\" "
                         "The model picks the prompt and asks you before it runs."),
-        ("Change a picture", "\"Make the sky stormy, from images/lighthouse.png, strength 0.4.\" Strength is how far it "
-                             "may move from the reference: 0.2 keeps it close, 0.9 changes most of it."),
-        ("Edit a picture", "With FLUX Kontext or FLUX.2 klein, the reference is edited as a whole: \"Put the fox "
-                           "in a winter coat, keep the pose.\" Strength does not apply to these two."),
+        ("Change a picture", "\"Put the fox in a winter coat, from images/fox.png, keep the pose.\" The whole picture "
+                             "is edited, so say what should stay the same."),
         ("Same style", "\"Make a harbour in the same style as art/mural.png.\" The model cannot see the reference, "
-                       "so it has to describe the style in its prompt. A reference only starts from that image."),
+                       "so describe the style in the prompt."),
         ("GPU", "The chat model is unloaded while a picture is made, then loads again on its own."),
     ]),
     ("Models and speed", [
