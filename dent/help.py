@@ -1,6 +1,25 @@
 """The guide behind the Commands button and `dent --help`. Keep it in step with the app."""
 
 SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("Typed commands", [
+        ("/help", "Open this guide."),
+        ("/status", "Show the model, its measured speed, how full the conversation is, the agent's folders, "
+                    "plan mode, and what /undo can revert."),
+        ("/clear", "Start a new chat. The agent's folder and approvals stay as they are."),
+        ("/retry", "Ask the last message again. Same as the Redo button."),
+        ("/model base  or  /model higher", "Switch model and keep the conversation. With no word, it switches."),
+        ("/compact", "Replace the conversation with a short summary written by the model. Frees up context "
+                     "when the chat gets long. Keeps facts, names, file paths and open tasks."),
+        ("/copy", "Copy the last reply to the clipboard."),
+        ("/export  [file]", "Save the conversation as Markdown. With no file, it goes to ~/dent-chats/."),
+        ("/undo", "Put back the file the agent last wrote or edited. Commands can't be undone."),
+        ("/plan on  /plan off", "Plan mode: the agent can read files, but it describes changes and runs nothing. "
+                                "Turn it off when you want it to act."),
+        ("/permissions  [reset]", "Show what you have allowed for this session. 'reset' asks again next time."),
+        ("/add-dir <folder>", "Let the agent work in another folder too, besides the one in the Folder box."),
+        ("/doctor", "Check the requirements and list anything missing."),
+        ("/config", "Open Hardware and settings."),
+    ]),
     ("Starting Dent", [
         ("dent", "Open the main menu."),
         ("dent chat", "Open straight into chat with your base model."),

@@ -32,3 +32,11 @@ def test_commands_button_opens_and_closes_the_guide(tmp_path):
             assert isinstance(app.screen, ChatScreen)
 
     asyncio.run(run())
+
+
+def test_every_typed_command_is_in_the_guide():
+    from dent.app import TYPED_COMMANDS
+    from dent.help import SECTIONS
+    listed = " ".join(name for _, items in SECTIONS for name, _ in items)
+    for name in TYPED_COMMANDS:
+        assert f"/{name}" in listed, name
