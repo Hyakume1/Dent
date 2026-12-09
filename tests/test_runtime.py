@@ -1,5 +1,6 @@
 import os
 import stat
+import sys
 
 import pytest
 
@@ -9,6 +10,10 @@ from dent.runtime import BenchmarkError, benchmark, find_llama_bench
 from dent.speed import calibration, estimate_tokens_per_second, speed_label
 
 
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="fake binaries are POSIX shell scripts")
+EXE = ".exe" if sys.platform == "win32" else ""
+
+
 def fake_bench(tmp_path, body: str):
     script = tmp_path / "llama-bench"
     script.write_text("#!/bin/sh\n" + body)
@@ -16,27 +21,40 @@ def fake_bench(tmp_path, body: str):
     return script
 
 
+@posix_only
 def test_benchmark_reads_generation_speed(tmp_path):
     json_out = '[{"n_prompt": 0, "n_gen": 64, "avg_ts": 51.25}]'
     binary = fake_bench(tmp_path, f"echo '{json_out}'\n")
     assert benchmark(binary, tmp_path / "m.gguf") == pytest.approx(51.25)
 
 
+@posix_only
 def test_benchmark_reports_the_last_error_line(tmp_path):
     binary = fake_bench(tmp_path, "echo 'CUDA error: out of memory' >&2\nexit 1\n")
     with pytest.raises(BenchmarkError, match="out of memory"):
         benchmark(binary, tmp_path / "m.gguf")
 
 
+@posix_only
 def test_benchmark_rejects_unreadable_output(tmp_path):
     binary = fake_bench(tmp_path, "echo 'not json'\n")
     with pytest.raises(BenchmarkError):
         benchmark(binary, tmp_path / "m.gguf")
 
 
+@posix_only
 def test_find_uses_configured_path_first(tmp_path):
     binary = fake_bench(tmp_path, "exit 0\n")
     assert find_llama_bench(str(binary)) == binary
+
+
+@pytest.mark.parametrize("layout", ["bin", "bin/Release"])
+def test_find_locates_a_build_in_either_layout(tmp_path, layout):
+    folder = tmp_path / "llama.cpp" / "build-dent" / layout
+    folder.mkdir(parents=True)
+    binary = folder / f"llama-bench{EXE}"
+    binary.write_text("x")
+    assert find_llama_bench(home=tmp_path) == binary
 
 
 def _gpu_hw(speed_tests=None):

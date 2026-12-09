@@ -12,7 +12,12 @@ from pathlib import Path
 from .runtime import find_llama_bench
 from .settings import CONFIG_PATH, load
 
-LLAMA_HINT = "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
+LLAMA_HINT = (
+    "run scripts\\install-llama-cpp.ps1 on Windows or scripts/install-llama-cpp.sh elsewhere "
+    "(see DEPENDENCIES.md for the install commands)"
+    if os.name == "nt"
+    else "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
+)
 
 
 def _writable(path: Path) -> bool:

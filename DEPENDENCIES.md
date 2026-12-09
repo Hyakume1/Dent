@@ -23,7 +23,7 @@ Dent measures speed with `llama-bench` from llama.cpp. Without it, every speed i
 | C++ compiler (g++ or clang++) | any recent | builds llama.cpp |
 | make or ninja | any | the build step cmake drives |
 
-Build it with `scripts/install-llama-cpp.sh`. The script checks each tool first and prints the install command for your system if one is missing.
+Build it with `scripts/install-llama-cpp.sh` (Linux and macOS) or `scripts/install-llama-cpp.ps1` (Windows). Each script checks the tools first and prints the install command for your system if one is missing. On Windows `make` is not needed; Visual Studio builds the program.
 
 ## Optional: GPU support
 
@@ -38,6 +38,17 @@ Apple Silicon needs nothing extra: Dent reads the chip name with `sysctl`, which
 ## Install commands by system
 
 Pick the line for your system and run it. Then run `dent --check`.
+
+**Windows** (PowerShell, all tools from the Windows package manager)
+
+```powershell
+winget install --id Python.Python.3.12 -e
+winget install --id Git.Git -e
+winget install --id Kitware.CMake -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Open a new PowerShell window after installing, so the new tools are on PATH. The Visual Studio Build Tools provide the C++ compiler. The CUDA toolkit (optional, for NVIDIA GPUs) comes from NVIDIA's website and must be installed after Visual Studio.
 
 **Arch Linux**
 

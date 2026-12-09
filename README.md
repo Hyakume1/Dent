@@ -35,7 +35,7 @@ The full list, with install commands for Arch, Debian/Ubuntu, Fedora and macOS, 
   scripts/install-llama-cpp.sh
   ```
 
-  This needs `git`, `cmake` and a C++ compiler. If the CUDA toolkit (`nvcc`) is installed, the build uses NVIDIA GPU support. Dent looks for the binary on your PATH, in `~/llama.cpp/build*/bin`, or at the path you set on the Hardware screen.
+  On Windows, run `scripts\install-llama-cpp.ps1` in PowerShell instead. This needs `git`, `cmake` and a C++ compiler. If the CUDA toolkit (`nvcc`) is installed, the build uses NVIDIA GPU support. Dent looks for the binary on your PATH, in `~/llama.cpp/build*/bin`, or at the path you set on the Hardware screen.
 - Optional: an NVIDIA driver (`nvidia-smi`) for GPU detection. AMD and Apple Silicon are detected too.
 
 Check everything at any time with:
@@ -51,6 +51,15 @@ Requires Python 3.11 or newer.
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
+pip install -e .
+dent
+```
+
+On Windows (PowerShell):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
 pip install -e .
 dent
 ```
