@@ -1,15 +1,17 @@
-"""Read what this computer has: CPU, system RAM, NVIDIA GPU memory and free disk.
+"""Read what this computer has: CPU, RAM, GPU memory and free disk.
 
-Nothing here needs a GPU driver to be present: if nvidia-smi is missing the
-GPU fields stay empty and the recommendation falls back to CPU-only choices.
+Detection is best-effort and never required: anything that cannot be read is
+left empty, and the recommendation then falls back to CPU-only choices. The
+user can always type in their own GPU memory in Settings (see `Hardware.with_override`).
 """
 
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psutil
@@ -21,6 +23,8 @@ GIB = 2**30
 class GpuInfo:
     name: str
     vram_gib: float
+    # Apple Silicon and some integrated GPUs share system RAM with the CPU.
+    unified: bool = False
 
 
 @dataclass(frozen=True)
@@ -30,26 +34,41 @@ class Hardware:
     ram_gib: float
     gpu: GpuInfo | None
     free_disk_gib: float
+    # True when the GPU numbers came from the user, not from detection.
+    gpu_is_manual: bool = False
 
     @property
     def vram_gib(self) -> float:
         return self.gpu.vram_gib if self.gpu else 0.0
 
-    def summary_lines(self) -> list[str]:
-        gpu = (
-            f"{self.gpu.name}, {self.gpu.vram_gib:.1f} GiB VRAM"
-            if self.gpu
-            else "no NVIDIA GPU detected (CPU only)"
+    def with_override(self, vram_gib: float | None) -> "Hardware":
+        """Return a copy with the user's own GPU memory figure (None keeps detection)."""
+        if vram_gib is None:
+            return self
+        name = self.gpu.name if self.gpu else "GPU (entered by you)"
+        return replace(
+            self,
+            gpu=GpuInfo(name=name, vram_gib=vram_gib, unified=bool(self.gpu and self.gpu.unified)),
+            gpu_is_manual=True,
         )
+
+    def summary_lines(self) -> list[str]:
+        if self.gpu is None:
+            gpu = "not detected, CPU only"
+        else:
+            kind = "shared memory" if self.gpu.unified else "VRAM"
+            source = " (entered by you)" if self.gpu_is_manual else ""
+            gpu = f"{self.gpu.name}, {self.gpu.vram_gib:.1f} GiB {kind}{source}"
         return [
             f"CPU      {self.cpu_name} ({self.cpu_threads} threads)",
             f"RAM      {self.ram_gib:.1f} GiB",
             f"GPU      {gpu}",
-            f"Disk     {self.free_disk_gib:.0f} GiB free for models",
+            f"Disk     {self.free_disk_gib:.0f} GiB free where models go",
         ]
 
 
 def _cpu_name() -> str:
+    name = platform.processor() or ""
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as f:
             for line in f:
@@ -57,10 +76,10 @@ def _cpu_name() -> str:
                     return line.split(":", 1)[1].strip()
     except OSError:
         pass
-    return os.uname().machine
+    return name or platform.machine() or "unknown CPU"
 
 
-def _nvidia_gpu() -> GpuInfo | None:
+def _nvidia() -> GpuInfo | None:
     if shutil.which("nvidia-smi") is None:
         return None
     try:
@@ -73,7 +92,6 @@ def _nvidia_gpu() -> GpuInfo | None:
         ).stdout
     except (subprocess.SubprocessError, OSError):
         return None
-    # Use the GPU with the most memory; Dent runs one model on one card.
     best: GpuInfo | None = None
     for line in out.strip().splitlines():
         name, _, mib = line.rpartition(",")
@@ -86,14 +104,42 @@ def _nvidia_gpu() -> GpuInfo | None:
     return best
 
 
+def _amd_linux() -> GpuInfo | None:
+    """AMD cards on Linux expose their VRAM size in sysfs (amdgpu driver)."""
+    best: GpuInfo | None = None
+    for total in Path("/sys/class/drm").glob("card[0-9]*/device/mem_info_vram_total"):
+        device = total.parent
+        try:
+            if (device / "vendor").read_text().strip() != "0x1002":
+                continue
+            vram = int(total.read_text().strip()) / GIB
+        except (OSError, ValueError):
+            continue
+        if best is None or vram > best.vram_gib:
+            best = GpuInfo(name="AMD GPU", vram_gib=vram)
+    return best
+
+
+def _apple(ram_gib: float) -> GpuInfo | None:
+    """Apple Silicon uses unified memory: the GPU can use most of system RAM."""
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        return GpuInfo(name="Apple GPU", vram_gib=ram_gib * 0.7, unified=True)
+    return None
+
+
+def _detect_gpu(ram_gib: float) -> GpuInfo | None:
+    return _nvidia() or _amd_linux() or _apple(ram_gib)
+
+
 def detect(disk_path: Path) -> Hardware:
-    disk_probe = disk_path
-    while not disk_probe.exists() and disk_probe != disk_probe.parent:
-        disk_probe = disk_probe.parent
+    probe = disk_path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    ram_gib = psutil.virtual_memory().total / GIB
     return Hardware(
         cpu_name=_cpu_name(),
         cpu_threads=os.cpu_count() or 1,
-        ram_gib=psutil.virtual_memory().total / GIB,
-        gpu=_nvidia_gpu(),
-        free_disk_gib=shutil.disk_usage(disk_probe).free / GIB,
+        ram_gib=ram_gib,
+        gpu=_detect_gpu(ram_gib),
+        free_disk_gib=shutil.disk_usage(probe).free / GIB,
     )
