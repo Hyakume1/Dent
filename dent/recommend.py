@@ -17,7 +17,7 @@ from .hardware import Hardware
 GIB = 2**30
 GPU_OVERHEAD_GIB = 1.5   # KV cache and buffers on top of the weights
 SPLIT_OVERHEAD_GIB = 4.0 # the same, when some layers are in RAM
-CPU_OVERHEAD_GIB = 2.0
+CPU_OVERHEAD_GIB = 1.0
 RAM_USABLE = 0.6         # share of system RAM we let a model take (the rest is for the OS and apps)
 
 
