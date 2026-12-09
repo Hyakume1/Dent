@@ -115,3 +115,14 @@ class ChatServer:
             except subprocess.TimeoutExpired:
                 self._proc.kill()
         self._log.close()
+
+
+def chat_file(ref: str, model_dir: Path) -> Path:
+    """Where a chat model's .gguf lives: the downloaded catalog file, or the path the user gave."""
+    from .download import destination
+    from .refs import catalog_files, kind_of, location_of
+
+    if kind_of(ref) == "path":
+        return Path(location_of(ref)).expanduser()
+    file = catalog_files(ref, model_dir, image=False)[0].file
+    return destination(model_dir, file, "chat")
