@@ -36,6 +36,16 @@ class Hardware:
     free_disk_gib: float
     # True when the GPU numbers came from the user, not from detection.
     gpu_is_manual: bool = False
+    # Measured single-thread memory copy speed (GB/s), from bandwidth.measure_copy_gbps.
+    ram_copy_gbps: float | None = None
+
+    @property
+    def fingerprint(self) -> str:
+        """Identifies this machine's CPU and memory, so a measurement is not reused on other hardware."""
+        return f"{self.cpu_name}|{self.ram_gib:.0f}"
+
+    def with_measured_ram(self, copy_gbps: float | None) -> "Hardware":
+        return replace(self, ram_copy_gbps=copy_gbps)
 
     @property
     def vram_gib(self) -> float:
@@ -123,7 +133,17 @@ def _amd_linux() -> GpuInfo | None:
 def _apple(ram_gib: float) -> GpuInfo | None:
     """Apple Silicon uses unified memory: the GPU can use most of system RAM."""
     if platform.system() == "Darwin" and platform.machine() == "arm64":
-        return GpuInfo(name="Apple GPU", vram_gib=ram_gib * 0.7, unified=True)
+        chip = "Apple GPU"
+        try:
+            brand = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True, text=True, timeout=5, check=True,
+            ).stdout.strip()
+            if brand:
+                chip = brand
+        except (subprocess.SubprocessError, OSError):
+            pass
+        return GpuInfo(name=chip, vram_gib=ram_gib * 0.7, unified=True)
     return None
 
 

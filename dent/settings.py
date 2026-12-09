@@ -37,6 +37,8 @@ class Settings:
     higher_model: str | None = None
     image_model: str | None = None
     gpu_vram_gib: float | None = None  # typed in by the user when detection is wrong or missing
+    ram_copy_gbps: float | None = None   # memory copy speed measured on this machine
+    ram_copy_for: str | None = None      # Hardware.fingerprint the measurement belongs to
 
     @property
     def model_path(self) -> Path:

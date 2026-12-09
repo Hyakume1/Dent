@@ -14,31 +14,18 @@ Qwen3.6 35B-A3B mixture-of-experts. Treat the result as a guide, not a promise.
 
 from __future__ import annotations
 
+from .bandwidth import resolve
 from .catalog import ChatModel
 from .hardware import Hardware
 
 GIB = 2**30
 GPU_OVERHEAD_GIB = 1.5   # the same allowance as recommend.py: KV cache and buffers
-RAM_GBPS = 35.0          # measured system RAM read speed on the owner's machine (GB/s)
-GPU_GBPS = {"nvidia": 450.0, "amd": 400.0, "apple": 250.0}
-GPU_GBPS_DEFAULT = 300.0
-
-
-def _gpu_gbps(hw: Hardware) -> float:
-    if hw.gpu is None:
-        return GPU_GBPS_DEFAULT
-    if hw.gpu.unified:
-        return GPU_GBPS["apple"]
-    name = hw.gpu.name.lower()
-    if "nvidia" in name or "geforce" in name or "rtx" in name or "gtx" in name:
-        return GPU_GBPS["nvidia"]
-    if "amd" in name or "radeon" in name:
-        return GPU_GBPS["amd"]
-    return GPU_GBPS_DEFAULT
 
 
 def estimate_tokens_per_second(model: ChatModel, hw: Hardware) -> float:
+    """Estimated tokens/s. Uses the table and measurements in bandwidth.py; see its docstring for sources."""
     size_gib = model.size_bytes / GIB
+    bw = resolve(hw)
     if hw.gpu is None:
         on_gpu = 0.0
     else:
@@ -47,6 +34,5 @@ def estimate_tokens_per_second(model: ChatModel, hw: Hardware) -> float:
     gpu_share = 1.0 - ram_share
 
     bytes_per_token = size_gib * model.active_fraction
-
-    seconds = bytes_per_token * (ram_share / RAM_GBPS + gpu_share / _gpu_gbps(hw))
+    seconds = bytes_per_token * (ram_share / bw.ram_gbps + gpu_share / bw.gpu_gbps if gpu_share else ram_share / bw.ram_gbps)
     return 1.0 / seconds if seconds > 0 else float("inf")

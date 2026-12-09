@@ -90,6 +90,34 @@ def ram_gbps_from_copy(copy_gbps: float) -> float:
     return copy_gbps * RAM_CALIBRATION
 
 
+RAM_DEFAULT_GBPS = 20.0  # used until this machine has been measured; a conservative guess
+
+
+def resolve(hw) -> Bandwidth:
+    """The bandwidth figures the speed estimate should use for this machine."""
+    if hw.gpu is None:
+        gpu_gbps, gpu_source, gpu_name = 0.0, "none", "no GPU"
+    elif hw.gpu.unified:
+        found = gpu_lookup(hw.gpu.name)
+        if found:
+            gpu_gbps, gpu_name = found[0], found[1]
+        else:
+            gpu_gbps, gpu_name = GPU_DEFAULT_GBPS, hw.gpu.name
+        gpu_source = "unified"
+    else:
+        found = gpu_lookup(hw.gpu.name)
+        if found:
+            gpu_gbps, gpu_source, gpu_name = found[0], "table", found[1]
+        else:
+            gpu_gbps, gpu_source, gpu_name = GPU_DEFAULT_GBPS, "guess", hw.gpu.name
+
+    if hw.ram_copy_gbps is not None:
+        ram_gbps, ram_source = ram_gbps_from_copy(hw.ram_copy_gbps), "measured"
+    else:
+        ram_gbps, ram_source = RAM_DEFAULT_GBPS, "default"
+    return Bandwidth(gpu_gbps, gpu_source, gpu_name, ram_gbps, ram_source)
+
+
 def describe(bw: Bandwidth) -> list[str]:
     if bw.gpu_source == "guess":
         gpu = f"GPU about {bw.gpu_gbps:.0f} GB/s (card not in the table: guess)"
