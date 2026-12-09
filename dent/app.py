@@ -15,8 +15,9 @@ from pathlib import Path
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import (
+    Checkbox,
     Button,
     Checkbox,
     DataTable,
@@ -56,6 +57,8 @@ from .settings import Settings
 from rich.markup import escape
 from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
+import os
+from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn
 
 NONE = "none"
 
@@ -594,6 +597,34 @@ def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tup
     return marked
 
 
+class ApprovalScreen(ModalScreen[str]):
+    """Asks before the agent writes a file or runs a command."""
+
+    BINDINGS = [("escape", "deny", "Deny")]
+
+    def __init__(self, kind: str, description: str) -> None:
+        super().__init__()
+        self.kind = kind
+        self.description = description
+
+    def compose(self) -> ComposeResult:
+        what = "run a command" if self.kind == "run" else "change a file"
+        with Vertical(id="approval"):
+            yield Static(f"The agent wants to {what}:", classes="title")
+            yield Static(escape(self.description), id="approval-text")
+            with Horizontal(classes="buttons"):
+                yield Button("Allow once", variant="primary", id="once")
+                yield Button(f"Allow all {self.kind} actions this session", id="session")
+                yield Button("Deny", variant="error", id="deny")
+
+    @on(Button.Pressed)
+    def answered(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id)
+
+    def action_deny(self) -> None:
+        self.dismiss("deny")
+
+
 class ChatScreen(DentScreen):
     """Talk to the base or higher model of the active configuration."""
 
@@ -604,6 +635,7 @@ class ChatScreen(DentScreen):
         self.busy = False
         self._stop_reply = threading.Event()
         self._closed = False
+        self.permissions = Permissions()
 
     def ref(self) -> str | None:
         s = self.app.settings
@@ -614,6 +646,10 @@ class ChatScreen(DentScreen):
         with Vertical(id="chat"):
             yield Static(id="chat-status")
             yield VerticalScroll(id="messages")
+            yield Checkbox("Agent: read files, and change files or run commands only with your approval",
+                           id="agent-on")
+            yield Input(value=os.getcwd(), placeholder="Folder the agent works in", id="workspace",
+                        disabled=True)
             yield Input(placeholder="Type a message and press Enter", id="prompt", disabled=True)
             with Horizontal(classes="buttons"):
                 yield Button("Stop", id="stop", disabled=True)
@@ -681,6 +717,10 @@ class ChatScreen(DentScreen):
             return
         self.app.call_from_thread(self._set_ready, True, f"{name} is ready. Type a message below.")
 
+    @on(Checkbox.Changed, "#agent-on")
+    def toggle_agent(self, event: Checkbox.Changed) -> None:
+        self.query_one("#workspace", Input).disabled = not event.value
+
     @on(Input.Submitted, "#prompt")
     def send(self, event: Input.Submitted) -> None:
         text = event.value.strip()
@@ -694,7 +734,58 @@ class ChatScreen(DentScreen):
         self.add_message("You", text)
         self.history.append({"role": "user", "content": text})
         reply = self.add_message("Model", "...")
-        self.stream_reply(list(self.history), reply)
+        if self.query_one("#agent-on", Checkbox).value:
+            self.agent_reply(reply)
+        else:
+            self.stream_reply(list(self.history), reply)
+
+    def _note(self, line: str) -> None:
+        box = self.query_one("#messages", VerticalScroll)
+        box.mount(Static(escape(line), classes="note"))
+        box.scroll_end(animate=False)
+
+    @work(thread=True, exclusive=True, group="chat-agent")
+    def agent_reply(self, widget: Static) -> None:
+        server = self.app.chat_server
+        workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
+        if not workspace.is_dir():
+            self.app.call_from_thread(self._finish_agent, widget, f"The folder {workspace} does not exist.")
+            return
+        if not self.history or self.history[0].get("role") != "system":
+            self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=workspace.resolve())})
+        try:
+            final = run_agent_turn(
+                server, self.history, workspace, self._ask,
+                lambda line: self.app.call_from_thread(self._note, line),
+                self.permissions, cancelled=self._stop_reply.is_set,
+            )
+        except ChatError as e:
+            final = f"Error: {e}"
+        self.app.call_from_thread(self._finish_agent, widget, final)
+
+    def _finish_agent(self, widget: Static, final: str) -> None:
+        if not self._closed:
+            widget.update(f"[b]Model[/b]\n{escape(final)}")
+        self.busy = False
+        self.query_one("#stop", Button).disabled = True
+        prompt = self.query_one("#prompt", Input)
+        prompt.disabled = False
+        prompt.focus()
+
+    def _ask(self, kind: str, description: str) -> str:
+        """Called from the agent thread: shows the approval prompt and waits for the answer."""
+        answer = {"choice": None}
+        done = threading.Event()
+
+        def got(choice):
+            answer["choice"] = choice or "deny"
+            done.set()
+
+        self.app.call_from_thread(self.app.push_screen, ApprovalScreen(kind, description), got)
+        while not done.wait(0.3):
+            if self._closed or self._stop_reply.is_set():
+                return "deny"
+        return answer["choice"]
 
     def add_message(self, who: str, text: str) -> Static:
         box = self.query_one("#messages", VerticalScroll)

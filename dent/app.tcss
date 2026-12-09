@@ -95,3 +95,24 @@ Select, Input {
 #prompt {
     margin: 1 0 0 0;
 }
+
+#workspace {
+    margin: 0 0 0 0;
+}
+.note {
+    color: $text-muted;
+    margin-bottom: 1;
+}
+ApprovalScreen {
+    align: center middle;
+}
+#approval {
+    width: 80%;
+    height: auto;
+    border: round $accent;
+    background: $surface;
+    padding: 1 2;
+}
+#approval-text {
+    margin: 1 0;
+}
