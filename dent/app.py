@@ -746,9 +746,10 @@ class ChatScreen(DentScreen):
     def switch_model(self) -> None:
         if self.busy:
             return
+        # Same conversation: the other model reads the whole history and carries on.
         self.which = "higher" if self.which == "base" else "base"
         self.query_one("#switch", Button).label = "Use base model" if self.which == "higher" else "Use higher model"
-        self.new_chat()
+        self.add_message("Note", f"Switching to the {self.which} model. The conversation continues.")
         self.start_model()
 
     @on(Button.Pressed, "#unload")
