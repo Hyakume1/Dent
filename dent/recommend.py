@@ -132,14 +132,7 @@ def recommend(hw: Hardware) -> Recommendation:
         notes.append(base_note)
 
     if higher is None:
-        notes.append(
-            "No clearly stronger model runs at a usable speed here, so no higher model is suggested."
-        )
-    else:
-        notes.append(
-            f"{higher.model.name} runs at about {higher.tokens_per_second:.0f} tokens/s here: "
-            "much slower than the base, but a stronger model."
-        )
+        notes.append("No clearly stronger model runs at a usable speed here, so no higher model is suggested.")
 
     image_fits = [(m, image_fit(m, hw)) for m in IMAGE_MODELS]
     image = max(

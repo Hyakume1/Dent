@@ -214,6 +214,8 @@ class CustomScreen(DentScreen):
             "A path wins over the list. Options that will not run on this computer are marked.",
             classes="hint",
         )
+        with Horizontal(classes="buttons"):
+            yield Button("Choose for me", variant="success", id="choose")
         yield Label("Name")
         yield Input(placeholder="e.g. Everyday", id="name")
         yield Label("Base chat model")
@@ -231,7 +233,6 @@ class CustomScreen(DentScreen):
         yield Label("", id="advice", classes="hint")
         yield Label("", id="error", classes="error")
         with Horizontal(classes="buttons"):
-            yield Button("Choose for me", id="choose")
             yield Button("Save and continue", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
