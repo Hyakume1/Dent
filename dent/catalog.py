@@ -86,9 +86,6 @@ CHAT_MODELS: tuple[ChatModel, ...] = (
     ChatModel("qwen38-27b-q4", "Qwen3.8 27B (UD-Q4_K_M)", "Qwen",
               _gguf("unsloth/Qwen3.8-27B-GGUF", "Qwen3.8-27B-UD-Q4_K_M.gguf", 16_564_259_744),
               "Dense 27B, the newest Qwen. Much more capable than the 35B-A3B, but slow on a home PC.", 7.5),
-    ChatModel("qwen38-27b-q6", "Qwen3.8 27B (UD-Q6_K)", "Qwen",
-              _gguf("unsloth/Qwen3.8-27B-GGUF", "Qwen3.8-27B-UD-Q6_K.gguf", 21_980_441_504),
-              "Qwen3.8 27B at higher quality. Slower again; wants a lot of RAM.", 7.8),
     # Gemma 3 and 4
     ChatModel("gemma3-4b-q4", "Gemma 3 4B (Q4_K_M)", "Gemma",
               _gguf("unsloth/gemma-3-4b-it-GGUF", "gemma-3-4b-it-Q4_K_M.gguf", 2_489_894_016),

@@ -87,17 +87,26 @@ def usable_chat_models(hw: Hardware) -> list[Candidate]:
     ]
 
 
-def _pick_base(usable: list[Candidate]) -> tuple[Candidate | None, str | None]:
-    fast = [c for c in usable if c.tokens_per_second >= BASE_MIN_TOKENS]
+def _pick_pair(usable: list[Candidate]) -> tuple[Candidate | None, Candidate | None, str | None]:
+    """Base and higher together. Try the strongest fast models as base first, and keep the first
+    base that still leaves a clearly stronger higher model. Otherwise take the strongest fast base alone."""
+    fast = sorted(
+        (c for c in usable if c.tokens_per_second >= BASE_MIN_TOKENS),
+        key=lambda c: (c.model.strength, c.tokens_per_second),
+        reverse=True,
+    )
+    for base in fast:
+        higher = _pick_higher(usable, base)
+        if higher is not None:
+            return base, higher, None
     if fast:
-        best = max(fast, key=lambda c: (c.model.strength, c.tokens_per_second))
-        return best, None
+        return fast[0], None, None
     if usable:
         fastest = max(usable, key=lambda c: c.tokens_per_second)
-        return fastest, (
+        return fastest, _pick_higher(usable, fastest), (
             f"No model reaches {BASE_MIN_TOKENS:.0f} tokens/s here, so the base is the fastest one that fits."
         )
-    return None, "Not even the smallest chat model fits this machine. Check the RAM figure in Settings."
+    return None, None, "Not even the smallest chat model fits this machine. Check the RAM figure in Settings."
 
 
 def _pick_higher(usable: list[Candidate], base: Candidate | None) -> Candidate | None:
@@ -118,11 +127,10 @@ def recommend(hw: Hardware) -> Recommendation:
     notes: list[str] = []
     usable = usable_chat_models(hw)
 
-    base, base_note = _pick_base(usable)
+    base, higher, base_note = _pick_pair(usable)
     if base_note:
         notes.append(base_note)
 
-    higher = _pick_higher(usable, base)
     if higher is None:
         notes.append(
             "No clearly stronger model runs at a usable speed here, so no higher model is suggested."
