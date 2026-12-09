@@ -89,7 +89,7 @@ def recommend(hw: Hardware) -> Recommendation:
     if higher is None:
         notes.append("No larger chat model is practical here; a second, bigger model is skipped.")
     elif hw.gpu is None or chat_fit(higher, hw).level == "split":
-        notes.append(f"{higher.name} will be slow on this machine; expect a few tokens per second.")
+        notes.append(f"{higher.name} runs partly from system RAM here, so it will be slower than the base model.")
 
     image_fits = [(m, image_fit(m, hw)) for m in IMAGE_MODELS]
     image = _largest(image_fits, _RANK["gpu"])
