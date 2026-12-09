@@ -37,7 +37,6 @@ from .refs import (
     CHAT_OPTIONS,
     IMAGE_OPTIONS,
     PlannedFile,
-    catalog_ref,
     check_chat_path,
     check_image_path,
     display_name,
@@ -454,8 +453,6 @@ class DownloadScreen(DentScreen):
 
 def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tuple[str, str]]:
     """Mark the catalog options that will not run here, so people see why before picking them."""
-    from .refs import catalog_ref  # noqa: F401  (keeps the option format in one place)
-
     marked = []
     for label, ref in options:
         if kind_of(ref) != "catalog":
