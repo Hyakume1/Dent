@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .imagegen import find_sd_cli
 from .runtime import find_llama_bench
 from .settings import CONFIG_PATH, load
 
@@ -86,6 +87,10 @@ def run_checks() -> list[tuple[str, bool, bool, str]]:
             ok = False
         results.append(("llama-bench (llama.cpp)", ok, True,
                         str(binary) if ok else f"found at {binary} but it does not run"))
+
+    sd = find_sd_cli(settings.sd_cli_path)
+    results.append(("sd-cli (stable-diffusion.cpp, image models)", sd is not None, False,
+                    str(sd) if sd else "not found: only needed for image models. scripts/install-sd-cpp.sh builds it"))
 
     results.append(("Model folder writable", _writable(settings.model_path), True, str(settings.model_path)))
     results.append(("Settings folder writable", _writable(CONFIG_PATH.parent), True, str(CONFIG_PATH.parent)))

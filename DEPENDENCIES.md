@@ -25,6 +25,18 @@ Dent measures speed with `llama-bench` from llama.cpp. Without it, every speed i
 
 Build it with `scripts/install-llama-cpp.sh`. The script checks the tools first and prints the install command for your system if one is missing.
 
+## Optional: image generation (sd-cli)
+
+Image models are made with `sd-cli` from stable-diffusion.cpp. Without it, the chat works but the model cannot make pictures.
+
+| Item | Version | Why |
+| --- | --- | --- |
+| git | any recent | downloads stable-diffusion.cpp |
+| cmake | 3.14 or newer | builds it |
+| C++ compiler (g++ or clang++) | any recent | builds it |
+
+Build it with `scripts/install-sd-cpp.sh`. Dent finds it in `~/stable-diffusion.cpp/build/bin` or on PATH. Its path can also be set as `sd_cli_path` in the settings file.
+
 ## Optional: GPU support
 
 | Item | Why | Without it |

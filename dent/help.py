@@ -57,9 +57,22 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Folder box", "The folder the agent works in. Everything it touches must be inside it."),
         ("read, search", "Looking at files and searching text needs no approval."),
         ("write, edit", "Creating or changing a file asks first."),
+        ("make image", "With an image model set, the model can make a picture and save it in the folder. "
+                       "Asks first. Say what it should show; add a reference image from the folder to change it "
+                       "or to make something in the same style."),
         ("run", "Running a shell command asks first. Read the command before you allow it."),
         ("Allow once / Allow all … this session / Deny", "Your answer to each request. Escape means Deny."),
         ("Limits", "12 tool steps per message. Commands stop after 2 minutes. Paths outside the folder are refused."),
+    ]),
+    ("Pictures", [
+        ("Image model", "Set in Custom build, or a configuration. Needs sd-cli (see DEPENDENCIES.md)."),
+        ("Ask in chat", "\"Make a picture of a lighthouse at dusk, saved as images/lighthouse.png.\" "
+                        "The model picks the prompt and asks you before it runs."),
+        ("Change a picture", "\"Make the sky stormy, from images/lighthouse.png, strength 0.4.\" Strength is how far it "
+                             "may move from the reference: 0.2 keeps it close, 0.9 changes most of it."),
+        ("Same style", "\"Make a harbour in the same style as art/mural.png.\" The model cannot see the reference, "
+                       "so it has to describe the style in its prompt. A reference only starts from that image."),
+        ("GPU", "The chat model is unloaded while a picture is made, then loads again on its own."),
     ]),
     ("Models and speed", [
         ("Speed labels", "'tok/s measured' is timed on this machine. 'tok/s est.' is an estimate."),
