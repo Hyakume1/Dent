@@ -33,7 +33,6 @@ from . import download, settings as settings_mod
 from .hardware import Hardware, detect
 from .profiles import Profile, plan_downloads, recommended_defaults
 from .recommend import chat_fit, image_fit, recommend
-from .speed import estimate_tokens_per_second
 from .refs import (
     CHAT_OPTIONS,
     catalog_ref,
