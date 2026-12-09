@@ -17,6 +17,7 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import (
     Button,
+    Checkbox,
     DataTable,
     Footer,
     Header,
@@ -245,16 +246,25 @@ class CustomScreen(DentScreen):
         yield Select(_mark(CHAT_OPTIONS + [("No higher model", NONE)], hw, image=False),
                      value=defaults.higher or NONE, allow_blank=False, id="higher")
         yield Input(placeholder="or path to a .gguf file you already have", id="higher-path")
+        yield Checkbox("Include an image model (optional)", value=bool(s.image_model), id="image-on")
         yield Label("Image model")
         yield Select(_mark(IMAGE_OPTIONS + [("No image model", NONE)], hw, image=True),
-                     value=defaults.image or NONE, allow_blank=False, id="image")
-        yield Input(placeholder="or path to a folder with the Z-Image files", id="image-path")
+                     value=(s.image_model or defaults.image or NONE), allow_blank=False, id="image",
+                     disabled=not bool(s.image_model))
+        yield Input(placeholder="or a folder with the image model files, or a .safetensors checkpoint",
+                    id="image-path", disabled=not bool(s.image_model))
         yield Label("", id="advice", classes="hint")
         yield Label("", id="error", classes="error")
         with Horizontal(classes="buttons"):
             yield Button("Save and continue", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
+
+    @on(Checkbox.Changed, "#image-on")
+    def toggle_image(self, event: Checkbox.Changed) -> None:
+        on = event.value
+        self.query_one("#image", Select).disabled = not on
+        self.query_one("#image-path", Input).disabled = not on
 
     @on(Button.Pressed, "#choose")
     def choose_for_me(self) -> None:
@@ -265,6 +275,7 @@ class CustomScreen(DentScreen):
         self.query_one("#base", Select).value = catalog_ref(rec.base.key) if rec.base else Select.NULL
         self.query_one("#higher", Select).value = catalog_ref(rec.higher.key) if rec.higher else NONE
         self.query_one("#image", Select).value = catalog_ref(rec.image.key) if rec.image else NONE
+        image_on = self.query_one("#image-on", Checkbox).value
         for path_id in ("base-path", "higher-path", "image-path"):
             self.query_one(f"#{path_id}", Input).value = ""
         if not self.query_one("#name", Input).value.strip():
@@ -277,7 +288,14 @@ class CustomScreen(DentScreen):
                 f"Higher: {rec.higher.name}, about {rec.higher_tokens_per_second:.0f} tokens/s. "
                 "Slower, but much more capable."
             )
-        lines.extend(rec.notes)
+        if rec.image and not image_on:
+            lines.append(
+                f"Image generation is optional. {rec.image.name} would run here: "
+                "tick 'Include an image model' to use it."
+            )
+        elif not rec.image:
+            lines.append("No image model fits this computer, so image generation stays off.")
+        lines.extend(n for n in rec.notes if "optional" not in n)
         self.query_one("#advice", Label).update("\n".join(lines))
         self.query_one("#error", Label).update("")
 
@@ -313,7 +331,9 @@ class CustomScreen(DentScreen):
         if problem:
             error.update(f"Higher model: {problem}")
             return
-        image, problem = self._slot("image", "image-path", image=True)
+        image, problem = (None, None)
+        if self.query_one("#image-on", Checkbox).value:
+            image, problem = self._slot("image", "image-path", image=True)
         if problem:
             error.update(f"Image model: {problem}")
             return
