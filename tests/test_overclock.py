@@ -6,13 +6,10 @@ from dent.app import ChatScreen, DentApp
 
 
 class Scripted:
-    def __init__(self, name, replies):
-        self.name = name
+    def __init__(self, replies):
         self.replies = list(replies)
-        self.seen = []
 
     def complete(self, messages, tools=None):
-        self.seen.append([m.get("content") for m in messages])
         return self.replies.pop(0)
 
     def stop(self):
@@ -28,16 +25,15 @@ def text(t):
     return {"role": "assistant", "content": t}
 
 
-def test_overclock_plans_with_the_higher_model_then_the_base_model_implements(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch, higher_replies):
     settings_path = tmp_path / "settings.json"
     settings_mod.save(settings_mod.Settings(model_dir=str(tmp_path / "models"),
                                             base_model="path:/x/fast.gguf", higher_model="path:/x/strong.gguf"),
                       settings_path)
     ws = tmp_path / "ws"
     ws.mkdir()
-    higher = Scripted("higher", [call("write_file", path="out.txt", content="blocked"),
-                                 text("1. Create out.txt with the answer.")])
-    base = Scripted("base", [call("write_file", path="out.txt", content="done"), text("Created out.txt.")])
+    higher = Scripted(higher_replies)
+    base = Scripted([text("back")])
     loads = []
 
     def fake_load(self, which):
@@ -46,34 +42,60 @@ def test_overclock_plans_with_the_higher_model_then_the_base_model_implements(tm
         self.app.call_from_thread(self._use_model, which)
 
     monkeypatch.setattr(ChatScreen, "_load_blocking", fake_load)
+    return settings_path, ws, loads
+
+
+async def wait_idle(pilot, scr):
+    for _ in range(300):
+        await pilot.pause(0.1)
+        if not scr.busy:
+            return
+
+
+def test_overclock_runs_the_task_on_the_higher_model_then_loads_the_previous_one(tmp_path, monkeypatch):
+    settings_path, ws, loads = setup(tmp_path, monkeypatch, [
+        call("write_file", path="out.txt", content="done"), text("Created out.txt.")])
 
     async def run():
         app = DentApp(settings_path=settings_path, open_chat=True)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause(0.5)
             scr = app.screen
-            app.chat_server = base
+            app.chat_server = Scripted([])
             scr.query_one("#agent-on").value = True
             scr.query_one("#workspace").value = str(ws)
             monkeypatch.setattr(scr, "_ask", lambda kind, desc: "once")
             scr.cmd_overclock("write out.txt with the answer")
-            for _ in range(300):
-                await pilot.pause(0.1)
-                if not scr.busy:
-                    break
-            assert loads == ["higher", "base"]
+            await wait_idle(pilot, scr)
+            assert loads == ["higher", "base"]          # strongest first, previous model back after
             assert scr.which == "base"
-            assert not any("blocked" in m["content"] for m in scr.history if m["role"] == "tool")
-            assert any("Plan mode is on" in (m["content"] or "") for m in scr.history if m["role"] == "tool")
             assert (ws / "out.txt").read_text() == "done"
 
     asyncio.run(run())
 
 
-def test_overclock_needs_agent_mode_and_a_task(tmp_path):
-    settings_path = tmp_path / "settings.json"
-    settings_mod.save(settings_mod.Settings(model_dir=str(tmp_path / "models"),
-                                            higher_model="path:/x/strong.gguf"), settings_path)
+def test_overclock_button_takes_the_task_from_the_message_box(tmp_path, monkeypatch):
+    settings_path, ws, loads = setup(tmp_path, monkeypatch, [text("Nothing to change.")])
+
+    async def run():
+        app = DentApp(settings_path=settings_path, open_chat=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.5)
+            scr = app.screen
+            app.chat_server = Scripted([])
+            scr.query_one("#agent-on").value = True
+            scr.query_one("#workspace").value = str(ws)
+            scr.query_one("#prompt").value = "check the folder"
+            scr.query_one("#overclock").press()
+            await wait_idle(pilot, scr)
+            assert loads == ["higher", "base"]
+            assert scr.query_one("#prompt").value == ""
+
+    asyncio.run(run())
+
+
+def test_overclock_needs_agent_mode_and_a_task(tmp_path, monkeypatch):
+    settings_path, ws, loads = setup(tmp_path, monkeypatch, [])
 
     async def run():
         app = DentApp(settings_path=settings_path, open_chat=True)
@@ -84,6 +106,6 @@ def test_overclock_needs_agent_mode_and_a_task(tmp_path):
             assert "Use /overclock <task>" in str(scr.query(".note").last().render())
             scr.cmd_overclock("fix it")
             assert "Tick Agent first" in str(scr.query(".note").last().render())
-            assert scr.busy is False
+            assert scr.busy is False and loads == []
 
     asyncio.run(run())
