@@ -72,11 +72,13 @@ def test_apple_unified_memory_counts_as_gpu_memory():
     assert chat_fit(rec.base, hw(ram=16, vram=11.2, unified=True)).usable
 
 
-def test_the_one_image_model_needs_ten_gib_and_is_off_below_that():
+def test_image_model_is_chosen_by_gpu_memory():
     from dent.recommend import best_image_model
     for vram in (10, 12, 16, 24):
         assert best_image_model(nvidia(ram=32, vram=vram)).key == "klein-q5", vram
-    assert best_image_model(nvidia(ram=32, vram=9.9)) is None
+    for vram in (8, 9.9):
+        assert best_image_model(nvidia(ram=32, vram=vram)).key == "klein-q4", vram
+    assert best_image_model(nvidia(ram=32, vram=7.9)) is None
     assert best_image_model(hw(ram=32)) is None  # no GPU: optional and off
 
 

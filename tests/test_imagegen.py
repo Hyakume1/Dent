@@ -48,8 +48,8 @@ def klein_folder(root: Path) -> Path:
     return folder
 
 
-def test_the_only_image_model_is_klein():
-    assert [m.key for m in IMAGE_MODELS] == ["klein-q5"]
+def test_the_image_models_are_the_two_klein_sizes():
+    assert [m.key for m in IMAGE_MODELS] == ["klein-q5", "klein-q4"]
 
 
 def test_find_sd_cli_prefers_the_configured_path_then_path_then_build_folders(tmp_path, monkeypatch):

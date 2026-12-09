@@ -138,8 +138,8 @@ CHAT_MODELS: tuple[ChatModel, ...] = (
 KLEIN_TEXT_ENCODER = ModelFile("unsloth/Qwen3-8B-GGUF", "Qwen3-8B-Q4_K_M.gguf", 5_027_784_512)
 FLUX2_VAE = ModelFile("Comfy-Org/Flux-2-Dev", "split_files/vae/flux2-vae.safetensors", 336_213_556)
 
-# The one image model Dent offers. It makes pictures from a prompt and edits a reference picture
-# as a whole, so every configuration uses the same generation path.
+# The image models Dent offers: one fixed list, chosen by GPU memory. Every model makes pictures from
+# a prompt and edits a reference picture as a whole, so all configurations use the same generation path.
 IMAGE_MODELS: tuple[ImageModel, ...] = (
     ImageModel(
         "klein-q5", "FLUX.2 klein 9B (Q5_K_S)", "FLUX.2", 10.0,
@@ -150,6 +150,16 @@ IMAGE_MODELS: tuple[ImageModel, ...] = (
         ),
         "Quick pictures in 8 steps, and edits of a reference picture. Needs about 10 GiB of GPU memory.",
         quality=6.5,
+    ),
+    ImageModel(
+        "klein-q4", "FLUX.2 klein 9B (Q4_K_S)", "FLUX.2", 8.0,
+        (
+            ModelFile("unsloth/FLUX.2-klein-9B-GGUF", "flux-2-klein-9b-Q4_K_S.gguf", 5_833_283_872),
+            KLEIN_TEXT_ENCODER,
+            FLUX2_VAE,
+        ),
+        "The same model in a smaller file, for 8 to 10 GiB of GPU memory. A little less detail than Q5.",
+        quality=6.0,
     ),
 )
 
