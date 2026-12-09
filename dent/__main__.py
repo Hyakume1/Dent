@@ -9,6 +9,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dent", description="Run local chat and image models.")
     parser.add_argument("--check", action="store_true", help="check dependencies and exit")
+    parser.add_argument("open", nargs="?", choices=["chat"], help="open straight into chat")
     args = parser.parse_args(argv)
 
     if args.check:
@@ -18,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import DentApp
 
-    DentApp().run()
+    DentApp(open_chat=args.open == "chat").run()
     return 0
 
 

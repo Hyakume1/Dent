@@ -13,7 +13,7 @@ from pathlib import Path
 
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import (
     Button,
@@ -52,6 +52,9 @@ from .runtime import BenchmarkError, benchmark, find_llama_bench
 from .speed import speed_label
 from .catalog import chat_model, image_model
 from .settings import Settings
+from rich.markup import escape
+from .chat import ChatError, ChatServer, chat_file, find_llama_server
+from .refs import is_ready, display_name
 
 NONE = "none"
 
@@ -96,6 +99,7 @@ class HomeScreen(DentScreen):
             with Vertical(id="menu-col"):
                 yield Label("Main menu", classes="title")
                 yield ListView(
+                    ListItem(Label("Chat"), id="go-chat"),
                     ListItem(Label("Configurations"), id="go-configs"),
                     ListItem(Label("Custom build"), id="go-custom"),
                     ListItem(Label("Hardware and settings"), id="go-hardware"),
@@ -137,7 +141,9 @@ class HomeScreen(DentScreen):
     @on(ListView.Selected, "#menu")
     def menu_chosen(self, event: ListView.Selected) -> None:
         target = event.item.id
-        if target == "go-configs":
+        if target == "go-chat":
+            self.app.push_screen(ChatScreen())
+        elif target == "go-configs":
             self.app.push_screen(ConfigurationsScreen())
         elif target == "go-custom":
             self.app.push_screen(CustomScreen())
@@ -587,15 +593,176 @@ def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tup
     return marked
 
 
+class ChatScreen(DentScreen):
+    """Talk to the base or higher model of the active configuration."""
+
+    def __init__(self, which: str = "base") -> None:
+        super().__init__()
+        self.which = which
+        self.history: list[dict] = []
+        self.busy = False
+
+    def ref(self) -> str | None:
+        s = self.app.settings
+        return s.base_model if self.which == "base" else s.higher_model
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Vertical(id="chat"):
+            yield Static(id="chat-status")
+            yield VerticalScroll(id="messages")
+            yield Input(placeholder="Type a message and press Enter", id="prompt", disabled=True)
+            with Horizontal(classes="buttons"):
+                yield Button("Use higher model", id="switch")
+                yield Button("New chat", id="reset")
+                yield Button("Unload model", id="unload")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        ref = self.ref()
+        if ref is None or not is_ready(ref, False, self.app.settings.model_path):
+            self.set_status(
+                "Chat needs a configuration with its base model downloaded.\n"
+                "1. Open Configurations, or make one in Custom build.\n"
+                "2. Open Downloads and start the download.\n"
+                "3. Come back to Chat."
+            )
+            self.query_one("#switch", Button).disabled = True
+            self.query_one("#unload", Button).disabled = True
+            return
+        self.query_one("#switch", Button).disabled = self.app.settings.higher_model is None
+        self.start_model()
+
+    def set_status(self, text: str) -> None:
+        self.query_one("#chat-status", Static).update(text)
+
+    def _set_ready(self, ready: bool, text: str) -> None:
+        self.set_status(text)
+        prompt = self.query_one("#prompt", Input)
+        prompt.disabled = not ready
+        self.query_one("#unload", Button).label = "Unload model" if ready else "Load model"
+        self.query_one("#unload", Button).disabled = False
+        if ready:
+            prompt.focus()
+
+    @work(thread=True, exclusive=True, group="chat-load")
+    def start_model(self) -> None:
+        s = self.app.settings
+        ref = self.ref()
+        name = display_name(ref)
+        binary = find_llama_server()
+        if binary is None:
+            self.app.call_from_thread(
+                self._set_ready, False,
+                "llama-server not found. Run scripts/install-llama-cpp.sh, then open Chat again.")
+            return
+        self.app.call_from_thread(self._set_ready, False, f"Loading {name}... big models take a minute.")
+        try:
+            self.app.start_chat_server(binary, chat_file(ref, s.model_path))
+            self.app.chat_server.wait_until_ready()
+        except ChatError as e:
+            self.app.call_from_thread(self._set_ready, False, f"Could not load {name}: {e}")
+            return
+        self.app.call_from_thread(self._set_ready, True, f"{name} is ready. Type a message below.")
+
+    @on(Input.Submitted, "#prompt")
+    def send(self, event: Input.Submitted) -> None:
+        text = event.value.strip()
+        if not text or self.busy or self.app.chat_server is None:
+            return
+        event.input.value = ""
+        self.busy = True
+        event.input.disabled = True
+        self.add_message("You", text)
+        self.history.append({"role": "user", "content": text})
+        reply = self.add_message("Model", "...")
+        self.stream_reply(list(self.history), reply)
+
+    def add_message(self, who: str, text: str) -> Static:
+        box = self.query_one("#messages", VerticalScroll)
+        widget = Static(f"[b]{who}[/b]\n{escape(text)}", classes="msg")
+        box.mount(widget)
+        box.scroll_end(animate=False)
+        return widget
+
+    @work(thread=True, exclusive=True, group="chat-reply")
+    def stream_reply(self, messages: list[dict], widget: Static) -> None:
+        server = self.app.chat_server
+        reply = ""
+        try:
+            for piece in server.stream_reply(messages):
+                reply += piece
+                self.app.call_from_thread(widget.update, f"[b]Model[/b]\n{escape(reply)}")
+        except ChatError as e:
+            self.app.call_from_thread(self._set_error, str(e))
+        finally:
+            self.app.call_from_thread(self._finish_reply, widget, reply)
+
+    def _set_error(self, text: str) -> None:
+        self.set_status(f"Error: {text}")
+
+    def _finish_reply(self, widget: Static, reply: str) -> None:
+        if reply:
+            self.history.append({"role": "assistant", "content": reply})
+        else:
+            widget.update("[b]Model[/b]\n(no reply)")
+        self.busy = False
+        prompt = self.query_one("#prompt", Input)
+        prompt.disabled = False
+        prompt.focus()
+
+    @on(Button.Pressed, "#reset")
+    def new_chat(self) -> None:
+        self.history.clear()
+        self.query_one("#messages", VerticalScroll).remove_children()
+
+    @on(Button.Pressed, "#switch")
+    def switch_model(self) -> None:
+        if self.busy:
+            return
+        self.which = "higher" if self.which == "base" else "base"
+        self.query_one("#switch", Button).label = "Use base model" if self.which == "higher" else "Use higher model"
+        self.new_chat()
+        self.start_model()
+
+    @on(Button.Pressed, "#unload")
+    def unload(self) -> None:
+        if self.busy:
+            return
+        if self.app.chat_server is not None:
+            self.app.stop_chat_server()
+            self._set_ready(False, "Model unloaded. Press Load model to bring it back.")
+        else:
+            self.start_model()
+
+
 class DentApp(App):
     CSS_PATH = "app.tcss"
     TITLE = "Dent"
     BINDINGS = [("q", "quit", "Quit")]
 
-    def __init__(self, settings_path: Path = settings_mod.CONFIG_PATH) -> None:
+    def __init__(self, settings_path: Path = settings_mod.CONFIG_PATH, open_chat: bool = False) -> None:
         super().__init__()
         self._settings_path = settings_path
         self.settings = settings_mod.load(settings_path)
+        self.chat_server: ChatServer | None = None
+        self._open_chat = open_chat
+
+    def on_mount(self) -> None:
+        if self._open_chat:
+            self.push_screen(ChatScreen())
+
+    def start_chat_server(self, binary: Path, model_file: Path) -> None:
+        self.stop_chat_server()
+        self.chat_server = ChatServer(binary, model_file)
+
+    def stop_chat_server(self) -> None:
+        if self.chat_server is not None:
+            self.chat_server.stop()
+            self.chat_server = None
+
+    def on_unmount(self) -> None:
+        self.stop_chat_server()
 
     def save_settings(self) -> None:
         settings_mod.save(self.settings, self._settings_path)

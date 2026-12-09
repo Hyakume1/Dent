@@ -76,3 +76,22 @@ Select, Input {
 .buttons Button {
     margin-right: 2;
 }
+
+#chat {
+    height: 1fr;
+    padding: 0 2;
+}
+#chat-status {
+    padding: 1 0;
+}
+#messages {
+    height: 1fr;
+    border: round $panel;
+    padding: 0 1;
+}
+.msg {
+    margin-bottom: 1;
+}
+#prompt {
+    margin: 1 0 0 0;
+}
