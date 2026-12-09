@@ -1,0 +1,56 @@
+"""Saved choices: which models are picked, where they live, and any hardware the user typed in."""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+
+def _config_dir() -> Path:
+    if platform.system() == "Windows":
+        return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Dent"
+    if platform.system() == "Darwin":
+        return Path.home() / "Library" / "Application Support" / "Dent"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dent"
+
+
+def _default_model_dir() -> Path:
+    if platform.system() == "Windows":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Dent" / "models"
+    return Path.home() / ".local" / "share" / "dent" / "models"
+
+
+CONFIG_PATH = _config_dir() / "settings.json"
+
+
+@dataclass
+class Settings:
+    model_dir: str = field(default_factory=lambda: str(_default_model_dir()))
+    base_model: str | None = None      # ChatModel.key
+    higher_model: str | None = None    # ChatModel.key
+    image_model: str | None = None     # ImageModel.key, or None to skip images
+    profile: str = "recommended"       # which configuration the user picked
+    gpu_vram_gib: float | None = None  # typed in by the user when detection is wrong or missing
+
+    @property
+    def model_path(self) -> Path:
+        return Path(self.model_dir).expanduser()
+
+
+def load(path: Path = CONFIG_PATH) -> Settings:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return Settings()
+    known = {k: v for k, v in data.items() if k in Settings.__dataclass_fields__}
+    return Settings(**known)
+
+
+def save(settings: Settings, path: Path = CONFIG_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(asdict(settings), indent=2), encoding="utf-8")
+    os.replace(tmp, path)
