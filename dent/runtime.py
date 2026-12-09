@@ -9,6 +9,7 @@ that model and calibrate the estimate for the others.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,7 +23,15 @@ class BenchmarkError(RuntimeError):
     pass
 
 
-def find_llama_bench(configured: str | None = None) -> Path | None:
+EXE = ".exe" if os.name == "nt" else ""
+# Where a build puts the binary: directly in bin/ (make, ninja) or in bin/Release (Visual Studio).
+BUILD_PATTERNS = (
+    f"llama.cpp/build*/bin/llama-bench{EXE}",
+    f"llama.cpp/build*/bin/Release/llama-bench{EXE}",
+)
+
+
+def find_llama_bench(configured: str | None = None, home: Path | None = None) -> Path | None:
     if configured:
         path = Path(configured).expanduser()
         if path.is_file():
@@ -30,9 +39,11 @@ def find_llama_bench(configured: str | None = None) -> Path | None:
     found = shutil.which("llama-bench")
     if found:
         return Path(found)
-    for candidate in sorted(Path.home().glob("llama.cpp/build*/bin/llama-bench")):
-        if candidate.is_file():
-            return candidate
+    base = home or Path.home()
+    for pattern in BUILD_PATTERNS:
+        for candidate in sorted(base.glob(pattern)):
+            if candidate.is_file():
+                return candidate
     return None
 
 

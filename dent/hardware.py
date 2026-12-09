@@ -84,6 +84,8 @@ class Hardware:
 
 def _cpu_name() -> str:
     name = platform.processor() or ""
+    if platform.system() != "Linux":
+        return name or platform.machine() or "unknown CPU"
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as f:
             for line in f:
@@ -121,6 +123,8 @@ def _nvidia() -> GpuInfo | None:
 
 def _amd_linux() -> GpuInfo | None:
     """AMD cards on Linux expose their VRAM size in sysfs (amdgpu driver)."""
+    if platform.system() != "Linux":
+        return None
     best: GpuInfo | None = None
     for total in Path("/sys/class/drm").glob("card[0-9]*/device/mem_info_vram_total"):
         device = total.parent
