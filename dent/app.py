@@ -381,7 +381,9 @@ class HardwareScreen(DentScreen):
         )
         yield Input(value=s.llama_bench_path or "", placeholder="path to llama-bench (optional)", id="bench-path")
         yield Static(_bench_summary(s, hw), id="bench-status")
-        yield ProgressBar(id="bench-bar", total=None, show_eta=False)
+        bench_bar = ProgressBar(id="bench-bar", total=None, show_eta=False)
+        bench_bar.display = False  # shown only while a speed test runs
+        yield bench_bar
         with Horizontal(classes="buttons"):
             yield Button("Measure speed of my configuration", id="bench")
         yield Label("", id="error", classes="error")
