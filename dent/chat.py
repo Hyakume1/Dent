@@ -114,6 +114,25 @@ class ChatServer:
         except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
             raise ChatError(f"lost connection to the model: {e}") from e
 
+    def complete(self, messages: list[dict], tools: list[dict] | None = None) -> dict:
+        """One reply without streaming. Returns the message: content and any tool_calls."""
+        body = {
+            "messages": messages, "stream": False, "max_tokens": 1024,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        if tools:
+            body["tools"] = tools
+        req = urllib.request.Request(
+            f"{self.url}/v1/chat/completions", data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+            return data["choices"][0]["message"]
+        except (urllib.error.URLError, OSError, KeyError, IndexError, ValueError) as e:
+            raise ChatError(f"lost connection to the model: {e}") from e
+
     def stop(self) -> None:
         if self._proc.poll() is None:
             self._proc.terminate()
