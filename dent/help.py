@@ -19,6 +19,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/add-dir <folder>", "Let the agent work in another folder too, besides the one in the Folder box."),
         ("/doctor", "Check the requirements and list anything missing."),
         ("/config", "Open Hardware and settings."),
+        ("/history", "Browse saved conversations. Open one to carry on, or delete it."),
     ]),
     ("Starting Dent", [
         ("dent", "Open the main menu."),
@@ -27,6 +28,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("Main menu", [
         ("Chat", "Talk to the base model of the active configuration."),
+        ("Conversations", "Your saved chats. Open one to carry on, or delete it (press d)."),
         ("Configurations", "Your saved configurations. Open one to make it active."),
         ("Custom build", "Make a configuration: pick models, or type the path to a model you already have. "
                          "Choose for me fills the slots from your computer's specs."),
@@ -40,6 +42,8 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("New chat", "Clear the conversation."),
         ("Unload model / Load model", "Free the model's memory, or load it again."),
         ("Commands", "This guide."),
+        ("History", "Browse saved conversations: open one to carry on from it, or delete it. "
+                    "Each chat is saved after every reply."),
         ("Leaving the chat", "Esc goes back to the menu, and the model is unloaded."),
     ]),
     ("Agent", [

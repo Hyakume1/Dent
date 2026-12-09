@@ -106,6 +106,7 @@ class HomeScreen(DentScreen):
                 yield Label("Main menu", classes="title")
                 yield ListView(
                     ListItem(Label("Chat"), id="go-chat"),
+                    ListItem(Label("Conversations"), id="go-conversations"),
                     ListItem(Label("Configurations"), id="go-configs"),
                     ListItem(Label("Custom build"), id="go-custom"),
                     ListItem(Label("Hardware and settings"), id="go-hardware"),
@@ -149,6 +150,8 @@ class HomeScreen(DentScreen):
         target = event.item.id
         if target == "go-chat":
             self.app.push_screen(ChatScreen())
+        elif target == "go-conversations":
+            self.app.push_screen(ConversationsScreen(), self._open_conversation)
         elif target == "go-configs":
             self.app.push_screen(ConfigurationsScreen())
         elif target == "go-custom":
@@ -159,6 +162,12 @@ class HomeScreen(DentScreen):
             self.app.push_screen(DownloadScreen())
         elif target == "go-quit":
             self.app.exit()
+
+
+    def _open_conversation(self, conversation_id: str | None) -> None:
+        conv = convs.load(conversation_id) if conversation_id else None
+        if conv is not None:
+            self.app.push_screen(ChatScreen(conversation=conv))
 
 
 class ConfigurationsScreen(DentScreen):
