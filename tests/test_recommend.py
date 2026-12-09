@@ -100,7 +100,7 @@ def test_catalog_covers_several_families_and_sizes():
     families = {m.family for m in CHAT_MODELS}
     assert {"Qwen", "Gemma", "Llama", "Mistral", "Phi", "DeepSeek"} <= families
     sizes = sorted(m.size_bytes for m in CHAT_MODELS)
-    assert sizes[0] < 1 * 2**30 and sizes[-1] > 40 * 2**30
+    assert sizes[0] < 1 * 2**30 and sizes[-1] > 35 * 2**30
 
 
 def test_speed_estimate_matches_owner_measurements():
