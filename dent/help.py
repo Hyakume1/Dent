@@ -20,9 +20,10 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/doctor", "Check the requirements and list anything missing."),
         ("/config", "Open Hardware and settings."),
         ("/history", "Browse saved conversations. Open one to carry on, or delete it."),
-        ("/overclock <task>", "For one hard task. Unloads the current model, lets the strongest model do the whole "
-                              "task with your approvals, then loads the previous model back. Needs agent mode and "
-                              "a higher model. Also the Overclock button: type the task, then press it."),
+        ("/overclock <task>", "For one hard task, the way Vega does it. The conversation is summarized if it is long, "
+                              "then the higher model makes a plan without changing anything. You choose: implement it "
+                              "with the base model, keep the higher model to implement it, revise the plan, or stop. "
+                              "Needs agent mode and a higher model. Also the Overclock button: type the task, then press it."),
     ]),
     ("Starting Dent", [
         ("dent", "Open the main menu."),
@@ -44,7 +45,8 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Use higher model / Use base model", "Switch model. The conversation continues with the other model."),
         ("New chat", "Clear the conversation."),
         ("Unload model / Load model", "Free the model's memory, or load it again."),
-        ("Overclock", "Type a task in the message box, then press this. Same as /overclock <task>."),
+        ("Overclock", "Type a task in the message box, then press this. Same as /overclock <task>. "
+                      "You approve the plan before anything changes."),
         ("Commands", "This guide."),
         ("History", "Browse saved conversations: open one to carry on from it, or delete it. "
                     "Each chat is saved after every reply."),
