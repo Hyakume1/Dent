@@ -63,6 +63,14 @@ def image_fit(model: ImageModel, hw: Hardware) -> ChatFit:
     )
 
 
+def best_image_model(hw: Hardware) -> ImageModel | None:
+    """The highest-quality image model this machine can run, or None. Image generation is optional."""
+    usable = [m for m in IMAGE_MODELS if image_fit(m, hw).usable]
+    if not usable:
+        return None
+    return max(usable, key=lambda m: (m.quality, m.size_bytes))
+
+
 @dataclass(frozen=True)
 class Candidate:
     model: ChatModel
@@ -134,14 +142,11 @@ def recommend(hw: Hardware) -> Recommendation:
     if higher is None:
         notes.append("No clearly stronger model runs at a usable speed here, so no higher model is suggested.")
 
-    image_fits = [(m, image_fit(m, hw)) for m in IMAGE_MODELS]
-    image = max(
-        (m for m, f in image_fits if f.usable),
-        key=lambda m: m.size_bytes,
-        default=None,
-    )
+    image = best_image_model(hw)
     if image is None:
-        notes.append("Image generation is skipped: it needs a GPU with at least 6 GiB of memory.")
+        notes.append("No image model fits this machine, so image generation is left off. It is optional.")
+    else:
+        notes.append(f"Image generation is optional. {image.name} would run here; tick the box in Custom build to include it.")
 
     return Recommendation(
         base=base.model if base else None,
