@@ -80,13 +80,34 @@ class ToolError(Exception):
     """A tool could not do what it was asked. The message goes back to the model."""
 
 
-def inside(workspace: Path, relative: str) -> Path:
-    """The absolute path for `relative`, or ToolError if it leaves the workspace."""
-    root = workspace.resolve()
-    target = (root / (relative or ".")).resolve()
-    if target != root and root not in target.parents:
-        raise ToolError(f"{relative} is outside the workspace folder. Use a path relative to it, such as 'notes.txt'.")
-    return target
+def _roots(workspace) -> list[Path]:
+    """The folders the agent may use. The first is the main one; relative paths start there."""
+    roots = list(workspace) if isinstance(workspace, (list, tuple)) else [workspace]
+    return [Path(r) for r in roots]
+
+
+def inside(workspace, relative: str) -> Path:
+    """The absolute path for `relative`, or ToolError if it is outside every workspace folder."""
+    roots = _roots(workspace)
+    relative = relative or "."
+    if Path(relative).is_absolute():
+        target = Path(relative).resolve()
+    else:
+        target = (roots[0] / relative).resolve()
+    for root in roots:
+        resolved = root.resolve()
+        if target == resolved or resolved in target.parents:
+            return target
+    raise ToolError(f"{relative} is outside the workspace folder. Use a path relative to it, such as 'notes.txt'.")
+
+
+def _shown(path: Path, roots: list[Path]) -> str:
+    for root in roots:
+        try:
+            return str(path.relative_to(root.resolve()))
+        except ValueError:
+            continue
+    return str(path)
 
 
 def describe(name: str, args: dict) -> str:
@@ -106,10 +127,11 @@ def _clip(text: str, limit: int = MAX_RESULT_CHARS) -> str:
     return text[:limit] + f"\n... ({len(text) - limit} more characters cut)"
 
 
-def execute(name: str, args: dict, workspace: Path) -> str:
+def execute(name: str, args: dict, workspace) -> str:
     """Run one tool and return the text the model will read. Raises ToolError on a problem."""
+    roots = _roots(workspace)
     if name == "list_files":
-        folder = inside(workspace, args.get("path") or ".")
+        folder = inside(roots, args.get("path") or ".")
         if not folder.is_dir():
             raise ToolError(f"{args.get('path')} is not a folder.")
         entries = sorted(folder.iterdir(), key=lambda p: (p.is_file(), p.name.lower()))
@@ -117,7 +139,7 @@ def execute(name: str, args: dict, workspace: Path) -> str:
         return "\n".join(lines) or "(empty folder)"
 
     if name == "read_file":
-        path = inside(workspace, args.get("path", ""))
+        path = inside(roots, args.get("path", ""))
         if not path.is_file():
             raise ToolError(f"{args.get('path')} is not a file.")
         if path.stat().st_size > MAX_READ_BYTES:
@@ -129,7 +151,7 @@ def execute(name: str, args: dict, workspace: Path) -> str:
             regex = re.compile(args.get("pattern", ""))
         except re.error as e:
             raise ToolError(f"bad pattern: {e}")
-        folder = inside(workspace, args.get("path") or ".")
+        folder = inside(roots, args.get("path") or ".")
         hits = []
         for file in _text_files(folder):
             try:
@@ -138,20 +160,20 @@ def execute(name: str, args: dict, workspace: Path) -> str:
                 continue
             for number, line in enumerate(lines, start=1):
                 if regex.search(line):
-                    hits.append(f"{file.relative_to(workspace.resolve())}:{number}: {line.strip()[:200]}")
+                    hits.append(f"{_shown(file, roots)}:{number}: {line.strip()[:200]}")
                     if len(hits) >= 200:
                         return _clip("\n".join(hits)) + "\n(stopped at 200 matches)"
         return _clip("\n".join(hits)) or "no matches"
 
     if name == "write_file":
-        path = inside(workspace, args.get("path", ""))
+        path = inside(roots, args.get("path", ""))
         path.parent.mkdir(parents=True, exist_ok=True)
         content = args.get("content", "")
         path.write_text(content, encoding="utf-8")
         return f"wrote {args.get('path')} ({len(content)} characters)"
 
     if name == "edit_file":
-        path = inside(workspace, args.get("path", ""))
+        path = inside(roots, args.get("path", ""))
         if not path.is_file():
             raise ToolError(f"{args.get('path')} is not a file. Use write_file to create it.")
         text = path.read_text(encoding="utf-8")
@@ -167,7 +189,7 @@ def execute(name: str, args: dict, workspace: Path) -> str:
         if not command:
             raise ToolError("no command given.")
         try:
-            done = subprocess.run(command, shell=True, cwd=workspace.resolve(), capture_output=True,
+            done = subprocess.run(command, shell=True, cwd=roots[0].resolve(), capture_output=True,
                                   text=True, timeout=COMMAND_TIMEOUT)
         except subprocess.TimeoutExpired:
             return f"command stopped after {COMMAND_TIMEOUT} seconds"
@@ -186,16 +208,34 @@ def _text_files(folder: Path):
 
 
 class Permissions:
-    """Which kinds of action (write, run) the user has allowed for the rest of the session."""
+    """What the user has allowed for the session, plus the record /undo needs."""
 
     def __init__(self) -> None:
         self.allowed_for_session: set[str] = set()
+        self.plan_mode = False                      # read only: describe changes, make none
+        self.changes: list[tuple[Path, str | None]] = []   # (file, content before) for each change
+
+    def reset(self) -> None:
+        self.allowed_for_session = set()
+
+
+def undo_last(permissions: Permissions) -> str:
+    """Put back the file the agent last changed. Commands are not recorded, so they cannot be undone."""
+    if not permissions.changes:
+        return "Nothing to undo."
+    path, before = permissions.changes.pop()
+    if before is None:
+        if path.exists():
+            path.unlink()
+        return f"Undid: removed {path.name}, which the agent had created."
+    path.write_text(before, encoding="utf-8")
+    return f"Undid: restored {path.name}."
 
 
 Ask = Callable[[str, str], str]   # (kind, description) -> "once", "session" or "deny"
 
 
-def run_agent_turn(server, messages: list[dict], workspace: Path, ask: Ask,
+def run_agent_turn(server, messages: list[dict], workspace, ask: Ask,
                    emit: Callable[[str], None], permissions: Permissions,
                    cancelled: Callable[[], bool] = lambda: False,
                    max_steps: int = MAX_STEPS) -> str:
@@ -221,17 +261,21 @@ def run_agent_turn(server, messages: list[dict], workspace: Path, ask: Ask,
                 args = json.loads(fn.get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
-            result = _run_one(name, args, workspace, ask, emit, permissions)
+            result = _run_one(name, args, _roots(workspace), ask, emit, permissions)
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
     emit(f"Stopped after {max_steps} steps. Ask me to continue if it's not finished.")
     return "(stopped after the step limit)"
 
 
-def _run_one(name: str, args: dict, workspace: Path, ask: Ask, emit, permissions: Permissions) -> str:
+def _run_one(name: str, args: dict, roots: list[Path], ask: Ask, emit, permissions: Permissions) -> str:
     if name not in KIND:
         return f"error: unknown tool {name}"
     kind = KIND[name]
     summary = describe(name, args)
+    if kind != "read" and permissions.plan_mode:
+        emit(f"Plan mode, not run: {summary}")
+        return ("Plan mode is on, so nothing was changed or run. Describe what you would do instead, "
+                "in a short numbered plan.")
     if kind != "read" and kind not in permissions.allowed_for_session:
         choice = ask(kind, summary)
         if choice == "session":
@@ -239,14 +283,24 @@ def _run_one(name: str, args: dict, workspace: Path, ask: Ask, emit, permissions
         elif choice != "once":
             emit(f"Refused: {summary}")
             return "The user refused this action. Do not retry it; carry on without it."
+    before = None
+    target = None
+    if name in ("write_file", "edit_file"):
+        try:
+            target = inside(roots, args.get("path", ""))
+            before = target.read_text(encoding="utf-8") if target.is_file() else None
+        except (ToolError, OSError, UnicodeDecodeError):
+            target = None
     try:
-        result = execute(name, args, workspace)
+        result = execute(name, args, roots)
     except ToolError as e:
         emit(f"Failed: {summary}: {e}")
         return f"error: {e}"
     except OSError as e:
         emit(f"Failed: {summary}: {e}")
         return f"error: {e}"
+    if target is not None:
+        permissions.changes.append((target, before))
     emit(f"Done: {summary}")
     return _clip(result)
 
