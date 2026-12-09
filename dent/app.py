@@ -638,7 +638,7 @@ class DentApp(App):
                 continue
             self.call_from_thread(self._store_speed, fingerprint, key, tok_s)
             self._broadcast_bench(f"{chat_model(key).name}: {tok_s:.1f} tok/s measured.")
-        self._broadcast_bench("Speed test finished.")
+        self._broadcast_bench(f"Speed test finished.\nllama-bench: {binary}")
 
     def _store_speed(self, fingerprint: str, key: str, tok_s: float) -> None:
         self.settings.speed_tests.setdefault(fingerprint, {})[key] = tok_s
