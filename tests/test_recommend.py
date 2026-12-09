@@ -94,7 +94,7 @@ def test_manual_override_replaces_detected_vram():
     assert typed.vram_gib == 16
     assert typed.gpu_is_manual
     assert recommend(typed).image.key == "klein-q5"      # 16 GiB: enough for the image model
-    assert recommend(detected).image is None             # 8 GiB: too little, so no image model
+    assert recommend(detected).image.key == "klein-q4"   # 8 GiB: the smaller Klein fits
 
 
 def test_every_catalog_entry_has_a_url_and_positive_size():
