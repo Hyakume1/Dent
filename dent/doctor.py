@@ -1,7 +1,8 @@
-"""`dent --check`: report whether everything Dent needs is in place."""
+"""`dent --check`: report every dependency listed in DEPENDENCIES.md."""
 
 from __future__ import annotations
 
+import importlib
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 from .runtime import find_llama_bench
 from .settings import CONFIG_PATH, load
 
-INSTALL_HINT = "run scripts/install-llama-cpp.sh from the Dent folder (needs git, cmake and a C++ compiler)"
+LLAMA_HINT = "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
 
 
 def _writable(path: Path) -> bool:
@@ -24,56 +25,88 @@ def _writable(path: Path) -> bool:
         return False
 
 
-def run_checks() -> list[tuple[str, bool, str]]:
-    settings = load(CONFIG_PATH)
-    results: list[tuple[str, bool, str]] = []
+def _tool_version(tool: str, flag: str = "--version") -> str | None:
+    path = shutil.which(tool)
+    if path is None:
+        return None
+    try:
+        out = subprocess.run([path, flag], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return path
+    return out.strip().splitlines()[0] if out.strip() else path
 
-    results.append((
-        "Python 3.11 or newer",
-        sys.version_info >= (3, 11),
-        sys.version.split()[0],
-    ))
+
+def _has_compiler() -> bool:
+    return any(shutil.which(c) for c in ("c++", "g++", "clang++"))
+
+
+def _module(name: str) -> str | None:
+    try:
+        module = importlib.import_module(name)
+    except ImportError:
+        return None
+    return getattr(module, "__version__", "installed")
+
+
+def run_checks() -> list[tuple[str, bool, bool, str]]:
+    """(name, ok, required, detail) for every dependency."""
+    settings = load(CONFIG_PATH)
+    results: list[tuple[str, bool, bool, str]] = []
+
+    py_ok = sys.version_info >= (3, 11)
+    results.append(("Python 3.11 or newer", py_ok, True, sys.version.split()[0]))
+
+    for name in ("textual", "psutil"):
+        version = _module(name)
+        results.append((f"{name} (Python package)", version is not None, True,
+                        f"version {version}" if version else "missing: pip install -e ."))
+
+    cmake = _tool_version("cmake")
+    results.append(("cmake 3.14 or newer", cmake is not None, True,
+                    cmake or "missing: needed to build llama.cpp"))
+    results.append(("git", shutil.which("git") is not None, True,
+                    _tool_version("git") or "missing: needed to download llama.cpp"))
+    results.append(("C++ compiler (g++ or clang++)", _has_compiler(), True,
+                    "found" if _has_compiler() else "missing: needed to build llama.cpp"))
+    results.append(("make", shutil.which("make") is not None, True,
+                    "found" if shutil.which("make") else "missing: needed to build llama.cpp"))
 
     binary = find_llama_bench(settings.llama_bench_path)
     if binary is None:
-        results.append(("llama-bench (llama.cpp)", False, f"not found: {INSTALL_HINT}"))
+        results.append(("llama-bench (llama.cpp)", False, True, f"not found: {LLAMA_HINT}"))
     else:
         try:
             ok = subprocess.run([str(binary), "--help"], capture_output=True, timeout=30).returncode in (0, 1)
         except (OSError, subprocess.SubprocessError):
             ok = False
-        results.append((
-            "llama-bench (llama.cpp)",
-            ok,
-            f"{binary}" if ok else f"found at {binary} but it does not run",
-        ))
+        results.append(("llama-bench (llama.cpp)", ok, True,
+                        str(binary) if ok else f"found at {binary} but it does not run"))
 
-    model_dir = settings.model_path
-    results.append((
-        "Model folder writable",
-        _writable(model_dir),
-        str(model_dir),
-    ))
-    results.append((
-        "Settings folder writable",
-        _writable(CONFIG_PATH.parent),
-        str(CONFIG_PATH.parent),
-    ))
+    results.append(("Model folder writable", _writable(settings.model_path), True, str(settings.model_path)))
+    results.append(("Settings folder writable", _writable(CONFIG_PATH.parent), True, str(CONFIG_PATH.parent)))
 
-    gpu = shutil.which("nvidia-smi")
-    results.append((
-        "NVIDIA driver (optional, for GPU speed)",
-        gpu is not None,
-        "nvidia-smi found" if gpu else "not found: Dent will plan for CPU or other GPUs",
-    ))
+    nvidia = shutil.which("nvidia-smi")
+    results.append(("NVIDIA driver (nvidia-smi)", nvidia is not None, False,
+                    "found" if nvidia else "not found: GPU is detected another way or typed in by hand"))
+    nvcc = shutil.which("nvcc")
+    results.append(("CUDA toolkit (nvcc)", nvcc is not None, False,
+                    "found: llama.cpp can be built with NVIDIA support" if nvcc
+                    else "not found: llama.cpp will be built for CPU only"))
     return results
 
 
 def print_report() -> int:
-    failed = 0
-    for name, ok, detail in run_checks():
-        mark = "ok  " if ok else "MISS"
+    missing_required = 0
+    for name, ok, required, detail in run_checks():
+        if ok:
+            mark = "ok  "
+        elif required:
+            mark = "MISS"
+        else:
+            mark = "opt "
         print(f"[{mark}] {name}: {detail}")
-        if not ok and "optional" not in name:
-            failed += 1
-    return 1 if failed else 0
+        if not ok and required:
+            missing_required += 1
+    if missing_required:
+        print(f"\n{missing_required} required item(s) missing. See DEPENDENCIES.md.")
+    return 1 if missing_required else 0
