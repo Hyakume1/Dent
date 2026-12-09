@@ -113,3 +113,21 @@ def test_custom_build_saves_a_named_configuration(tmp_path):
     names = [c["name"] for c in saved.saved_configs]
     assert names == ["Mine"]
     assert saved.saved_configs[0]["base"].startswith("catalog:")
+
+
+def test_choose_for_me_fills_the_slots_for_this_computer(tmp_path):
+    path = tmp_path / "settings.json"
+
+    async def run():
+        app = DentApp(settings_path=path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("down", "enter")  # Custom build
+            await pilot.pause()
+            app.screen.query_one("#choose").press()
+            await pilot.pause()
+            advice = str(app.screen.query_one("#advice").render())
+            assert "Base:" in advice or "No model" in advice or "Not even" in advice
+            assert app.screen.query_one("#name").value
+
+    asyncio.run(run())

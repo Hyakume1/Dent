@@ -36,6 +36,7 @@ from .recommend import chat_fit, image_fit, recommend
 from .speed import estimate_tokens_per_second
 from .refs import (
     CHAT_OPTIONS,
+    catalog_ref,
     IMAGE_OPTIONS,
     PlannedFile,
     check_chat_path,
