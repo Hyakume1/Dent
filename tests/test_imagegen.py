@@ -306,3 +306,59 @@ def test_a_reference_outside_the_workspace_is_refused(tmp_path, monkeypatch, fak
 
     asyncio.run(run())
     assert events == []  # nothing was unloaded
+
+
+def kontext_folder(root: Path) -> Path:
+    folder = root / "kontext"
+    folder.mkdir(parents=True)
+    for name in ("flux1-kontext-dev-Q4_K_S.gguf", "clip_l.safetensors", "t5xxl_fp8_e4m3fn.safetensors", "ae.safetensors"):
+        (folder / name).write_bytes(b"x")
+    return folder
+
+
+def klein_folder(root: Path) -> Path:
+    folder = root / "klein"
+    folder.mkdir(parents=True)
+    for name in ("flux-2-klein-9b-Q5_K_S.gguf", "Qwen3-8B-Q4_K_M.gguf", "flux2-vae.safetensors"):
+        (folder / name).write_bytes(b"x")
+    return folder
+
+
+def test_a_kontext_folder_is_recognised_and_edits_the_reference(tmp_path, fake_sd):
+    files = image_files(f"path:{kontext_folder(tmp_path)}", tmp_path)
+    assert files.family == "FLUX Kontext" and files.steps == 28 and files.guidance == 1.5
+    ref = tmp_path / "fox.png"
+    cmd = build_command(fake_sd, files, "put it at night", tmp_path / "o.png", reference=ref, strength=0.3)
+    assert cmd[cmd.index("-r") + 1] == str(ref)
+    assert "-i" not in cmd and "--strength" not in cmd
+    assert cmd[cmd.index("--guidance") + 1] == "1.5"
+    assert cmd[cmd.index("--backend") + 1] == "te=cpu" and "--clip_l" in cmd
+
+
+def test_a_klein_folder_is_recognised_and_edits_the_reference(tmp_path, fake_sd):
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
+    assert files.family == "FLUX.2 klein" and files.steps == 8
+    cmd = build_command(fake_sd, files, "winter", tmp_path / "o.png", reference=tmp_path / "f.png")
+    assert "-r" in cmd and "--llm" in cmd and "--guidance" not in cmd
+    assert "--clip_l" not in cmd
+
+
+def test_klein_without_a_reference_is_plain_text_to_image(tmp_path, fake_sd):
+    cmd = build_command(fake_sd, image_files(f"path:{klein_folder(tmp_path)}", tmp_path), "a boat", tmp_path / "o.png")
+    assert "-r" not in cmd and "-i" not in cmd
+
+
+def test_downloaded_kontext_and_klein_are_found_by_their_files(tmp_path):
+    for key in ("kontext-q4", "klein-q5"):
+        for file in image_model(key).files:
+            dest = destination(tmp_path, file, "image")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"x")
+    assert image_files("catalog:kontext-q4", tmp_path).family == "FLUX Kontext"
+    assert image_files("catalog:klein-q5", tmp_path).family == "FLUX.2 klein"
+
+
+def test_the_refs_checks_accept_both_folders(tmp_path):
+    from dent.refs import check_image_path
+    assert check_image_path(str(kontext_folder(tmp_path))) is None
+    assert check_image_path(str(klein_folder(tmp_path))) is None
