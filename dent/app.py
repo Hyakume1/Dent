@@ -32,7 +32,8 @@ from textual.widgets import (
 from . import download, settings as settings_mod
 from .hardware import Hardware, detect
 from .profiles import Profile, plan_downloads, recommended_defaults
-from .recommend import chat_fit, image_fit
+from .recommend import chat_fit, image_fit, recommend
+from .speed import estimate_tokens_per_second
 from .refs import (
     CHAT_OPTIONS,
     IMAGE_OPTIONS,
@@ -226,11 +227,38 @@ class CustomScreen(DentScreen):
         yield Select(_mark(IMAGE_OPTIONS + [("No image model", NONE)], hw, image=True),
                      value=defaults.image or NONE, allow_blank=False, id="image")
         yield Input(placeholder="or path to a folder with the Z-Image files", id="image-path")
+        yield Label("", id="advice", classes="hint")
         yield Label("", id="error", classes="error")
         with Horizontal(classes="buttons"):
+            yield Button("Choose for me", id="choose")
             yield Button("Save and continue", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
+
+    @on(Button.Pressed, "#choose")
+    def choose_for_me(self) -> None:
+        """Read this computer's specs, pick a base, higher and image model, and say why."""
+        s = self.app.settings
+        hw = current_hardware(s)
+        rec = recommend(hw)
+        self.query_one("#base", Select).value = catalog_ref(rec.base.key) if rec.base else Select.NULL
+        self.query_one("#higher", Select).value = catalog_ref(rec.higher.key) if rec.higher else NONE
+        self.query_one("#image", Select).value = catalog_ref(rec.image.key) if rec.image else NONE
+        for path_id in ("base-path", "higher-path", "image-path"):
+            self.query_one(f"#{path_id}", Input).value = ""
+        if not self.query_one("#name", Input).value.strip():
+            self.query_one("#name", Input).value = "Choose for me"
+        lines = []
+        if rec.base:
+            lines.append(f"Base: {rec.base.name}, about {rec.base_tokens_per_second:.0f} tokens/s. Fast everyday model.")
+        if rec.higher:
+            lines.append(
+                f"Higher: {rec.higher.name}, about {rec.higher_tokens_per_second:.0f} tokens/s. "
+                "Slower, but much more capable."
+            )
+        lines.extend(rec.notes)
+        self.query_one("#advice", Label).update("\n".join(lines))
+        self.query_one("#error", Label).update("")
 
     def _slot(self, select_id: str, path_id: str, image: bool) -> tuple[str | None, str | None]:
         """Returns (ref, error). A typed path wins over the list."""
@@ -453,7 +481,7 @@ class DownloadScreen(DentScreen):
 
 
 def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tuple[str, str]]:
-    """Mark the catalog options that will not run here, so people see why before picking them."""
+    """Add this computer's speed to each chat option, or mark it if it will not run here."""
     marked = []
     for label, ref in options:
         if kind_of(ref) != "catalog":
@@ -461,10 +489,15 @@ def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tup
             continue
         key = location_of(ref)
         if image:
-            fit = image_fit(image_model(key), hw)
+            usable = image_fit(image_model(key), hw).usable
+            suffix = "" if usable else "  [will not run here]"
         else:
-            fit = chat_fit(chat_model(key), hw)
-        suffix = "" if fit.usable else "  [will not run here]"
+            model = chat_model(key)
+            usable = chat_fit(model, hw).usable
+            if usable:
+                suffix = f"  ~{estimate_tokens_per_second(model, hw):.0f} tok/s"
+            else:
+                suffix = "  [will not run here]"
         marked.append((label + suffix, ref))
     return marked
 
