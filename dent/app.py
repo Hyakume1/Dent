@@ -48,6 +48,8 @@ from .refs import (
     path_ref,
 )
 from .bandwidth import describe, measure_copy_gbps, resolve
+from .runtime import BenchmarkError, benchmark, find_llama_bench
+from .speed import speed_label
 from .catalog import chat_model, image_model
 from .settings import Settings
 
@@ -58,13 +60,22 @@ def current_hardware(s: Settings) -> Hardware:
     hw = detect(s.model_path).with_override(s.gpu_vram_gib)
     if s.ram_copy_for == hw.fingerprint:
         hw = hw.with_measured_ram(s.ram_copy_gbps)
-    return hw
+    return hw.with_speed_tests(s.speed_tests.get(hw.fingerprint, {}))
 
 
 def active_profile(s: Settings) -> Profile | None:
     if not s.profile:
         return None
     return Profile(s.profile, s.base_model, s.higher_model, s.image_model)
+
+
+def _bench_summary(s: Settings, hw: Hardware) -> str:
+    binary = find_llama_bench(s.llama_bench_path)
+    lines = [f"llama-bench: {binary}" if binary else "llama-bench: not found (speeds are estimates)"]
+    measured = {k: v for k, v in hw.speed_tests.items()}
+    for key, value in measured.items():
+        lines.append(f"  measured {key}: {value:.1f} tok/s")
+    return "\n".join(lines)
 
 
 def _saved(s: Settings, name: str) -> dict | None:
@@ -341,11 +352,32 @@ class HardwareScreen(DentScreen):
         )
         yield Label("Where models are stored")
         yield Input(value=s.model_dir, id="model-dir")
+        yield Label(
+            "Real speed test: needs llama-bench from llama.cpp. Leave the path empty if it is on your PATH "
+            "or in ~/llama.cpp/build*/bin.",
+            classes="hint",
+        )
+        yield Input(value=s.llama_bench_path or "", placeholder="path to llama-bench (optional)", id="bench-path")
+        yield Static(_bench_summary(s, hw), id="bench-status")
+        with Horizontal(classes="buttons"):
+            yield Button("Measure speed of my configuration", id="bench")
         yield Label("", id="error", classes="error")
         with Horizontal(classes="buttons"):
             yield Button("Save", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
+
+    @on(Button.Pressed, "#bench")
+    def bench(self) -> None:
+        raw = self.query_one("#bench-path", Input).value.strip()
+        s = self.app.settings
+        s.llama_bench_path = raw or None
+        self.app.save_settings()
+        self.query_one("#bench-status", Static).update("Starting the speed test...")
+        self.app.start_speed_tests()
+
+    def set_bench_status(self, text: str) -> None:
+        self.query_one("#bench-status", Static).update(text)
 
     @on(Button.Pressed, "#measure")
     def measure(self) -> None:
@@ -356,6 +388,7 @@ class HardwareScreen(DentScreen):
         hw = current_hardware(self.app.settings)
         self.query_one("#hw-details", Static).update("\n".join(hw.summary_lines()))
         self.query_one("#bw-details", Static).update("\n".join(describe(resolve(hw))))
+        self.query_one("#bench-status", Static).update(_bench_summary(self.app.settings, hw))
 
     @on(Button.Pressed, "#save")
     def save(self) -> None:
@@ -520,7 +553,7 @@ def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tup
             model = chat_model(key)
             usable = chat_fit(model, hw).usable
             if usable:
-                suffix = f"  ~{estimate_tokens_per_second(model, hw):.0f} tok/s"
+                suffix = f"  {speed_label(model, hw)}"
             else:
                 suffix = "  [will not run here]"
         marked.append((label + suffix, ref))
@@ -548,6 +581,60 @@ class DentApp(App):
         copy_gbps = measure_copy_gbps()
         fingerprint = detect(self.settings.model_path).fingerprint
         self.call_from_thread(self._store_measurement, copy_gbps, fingerprint)
+
+    def start_speed_tests(self) -> None:
+        self.run_speed_tests()
+
+    @work(thread=True, exclusive=True, group="bench")
+    def run_speed_tests(self) -> None:
+        from .catalog import chat_model
+        from .download import destination
+        from .refs import catalog_files, kind_of, location_of
+
+        s = self.settings
+        binary = find_llama_bench(s.llama_bench_path)
+        if binary is None:
+            self._broadcast_bench("llama-bench not found. Put its path in the box above, then measure again.")
+            return
+        refs = [r for r in (s.base_model, s.higher_model) if r and kind_of(r) == "catalog"]
+        if not refs:
+            self._broadcast_bench("Pick a configuration with downloaded catalog models first.")
+            return
+        fingerprint = detect(s.model_path).fingerprint
+        for ref in refs:
+            key = location_of(ref)
+            files = catalog_files(ref, s.model_path, image=False)
+            if not files or not files[0].present:
+                self._broadcast_bench(f"{chat_model(key).name}: not downloaded yet, skipped.")
+                continue
+            dest = destination(s.model_path, files[0].file, "chat")
+            self._broadcast_bench(f"Timing {chat_model(key).name}... this can take a few minutes.")
+            try:
+                tok_s = benchmark(binary, dest)
+            except BenchmarkError as e:
+                self._broadcast_bench(f"{chat_model(key).name}: could not run here ({e}).")
+                continue
+            self.call_from_thread(self._store_speed, fingerprint, key, tok_s)
+            self._broadcast_bench(f"{chat_model(key).name}: {tok_s:.1f} tok/s measured.")
+        self._broadcast_bench("Speed test finished.")
+
+    def _store_speed(self, fingerprint: str, key: str, tok_s: float) -> None:
+        self.settings.speed_tests.setdefault(fingerprint, {})[key] = tok_s
+        self.save_settings()
+        self._refresh_all()
+
+    def _broadcast_bench(self, text: str) -> None:
+        self.call_from_thread(self._set_bench_text, text)
+
+    def _set_bench_text(self, text: str) -> None:
+        for screen in self.screen_stack:
+            if isinstance(screen, HardwareScreen):
+                screen.set_bench_status(text)
+
+    def _refresh_all(self) -> None:
+        for screen in self.screen_stack:
+            if isinstance(screen, (HomeScreen, HardwareScreen)):
+                screen.refresh_status()
 
     def _store_measurement(self, copy_gbps: float, fingerprint: str) -> None:
         self.settings.ram_copy_gbps = copy_gbps

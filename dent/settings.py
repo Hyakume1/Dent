@@ -39,6 +39,9 @@ class Settings:
     gpu_vram_gib: float | None = None  # typed in by the user when detection is wrong or missing
     ram_copy_gbps: float | None = None   # memory copy speed measured on this machine
     ram_copy_for: str | None = None      # Hardware.fingerprint the measurement belongs to
+    llama_bench_path: str | None = None  # where llama-bench is, if it is not on PATH
+    # Measured tokens/s: {Hardware.fingerprint: {catalog model key: tokens/s}}
+    speed_tests: dict[str, dict[str, float]] = field(default_factory=dict)
 
     @property
     def model_path(self) -> Path:
