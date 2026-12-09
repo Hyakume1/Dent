@@ -58,6 +58,7 @@ from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
 from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn
+from .help import as_text
 
 NONE = "none"
 
@@ -624,6 +625,26 @@ class ApprovalScreen(ModalScreen[str]):
         self.dismiss("deny")
 
 
+class CommandsScreen(ModalScreen[None]):
+    """The guide to every command and capability. Opened from the Commands button in chat."""
+
+    BINDINGS = [("escape", "close", "Close")]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="commands"):
+            yield Static("Commands and capabilities", classes="title")
+            yield VerticalScroll(Static(as_text(), id="commands-text"), id="commands-scroll")
+            with Horizontal(classes="buttons"):
+                yield Button("Close", variant="primary", id="close")
+
+    @on(Button.Pressed, "#close")
+    def close_pressed(self) -> None:
+        self.dismiss(None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class ChatScreen(DentScreen):
     """Talk to the base or higher model of the active configuration."""
 
@@ -655,6 +676,7 @@ class ChatScreen(DentScreen):
                 yield Button("Use higher model", id="switch")
                 yield Button("New chat", id="reset")
                 yield Button("Unload model", id="unload")
+                yield Button("Commands", id="commands")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -822,6 +844,10 @@ class ChatScreen(DentScreen):
         prompt = self.query_one("#prompt", Input)
         prompt.disabled = False
         prompt.focus()
+
+    @on(Button.Pressed, "#commands")
+    def show_commands(self) -> None:
+        self.app.push_screen(CommandsScreen())
 
     @on(Button.Pressed, "#stop")
     def stop_reply(self) -> None:

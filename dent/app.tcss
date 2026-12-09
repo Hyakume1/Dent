@@ -116,3 +116,17 @@ ApprovalScreen {
 #approval-text {
     margin: 1 0;
 }
+
+CommandsScreen {
+    align: center middle;
+}
+#commands {
+    width: 90%;
+    height: 85%;
+    border: round $accent;
+    background: $surface;
+    padding: 1 2;
+}
+#commands-scroll {
+    height: 1fr;
+}

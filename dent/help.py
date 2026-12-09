@@ -1,0 +1,56 @@
+"""The guide behind the Commands button and `dent --help`. Keep it in step with the app."""
+
+SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("Starting Dent", [
+        ("dent", "Open the main menu."),
+        ("dent chat", "Open straight into chat with your base model."),
+        ("dent --check", "Check that every requirement is installed, and say what is missing."),
+    ]),
+    ("Main menu", [
+        ("Chat", "Talk to the base model of the active configuration."),
+        ("Configurations", "Your saved configurations. Open one to make it active."),
+        ("Custom build", "Make a configuration: pick models, or type the path to a model you already have. "
+                         "Choose for me fills the slots from your computer's specs."),
+        ("Hardware and settings", "Your computer's specs, memory speed, the model folder, "
+                                  "llama-bench, and the speed test."),
+        ("Downloads", "Download the models in the active configuration from Hugging Face."),
+    ]),
+    ("Chat buttons", [
+        ("Stop", "End the reply now. The text written so far stays."),
+        ("Use higher model / Use base model", "Switch model. The conversation continues with the other model."),
+        ("New chat", "Clear the conversation."),
+        ("Unload model / Load model", "Free the model's memory, or load it again."),
+        ("Commands", "This guide."),
+        ("Leaving the chat", "Esc goes back to the menu, and the model is unloaded."),
+    ]),
+    ("Agent", [
+        ("Agent checkbox", "Let the model read files and, with your approval, change files and run commands."),
+        ("Folder box", "The folder the agent works in. Everything it touches must be inside it."),
+        ("read, search", "Looking at files and searching text needs no approval."),
+        ("write, edit", "Creating or changing a file asks first."),
+        ("run", "Running a shell command asks first. Read the command before you allow it."),
+        ("Allow once / Allow all … this session / Deny", "Your answer to each request. Escape means Deny."),
+        ("Limits", "12 tool steps per message. Commands stop after 2 minutes. Paths outside the folder are refused."),
+    ]),
+    ("Models and speed", [
+        ("Speed labels", "'tok/s measured' is timed on this machine. 'tok/s est.' is an estimate."),
+        ("Measure speed of my configuration", "Times the downloaded models of the active configuration "
+                                              "with llama-bench. Needs llama.cpp."),
+        ("Image models (optional)", "Off by default. Custom build has a box to include one. "
+                                    "The best one for your GPU is suggested by Choose for me."),
+    ]),
+    ("Requirements", [
+        ("llama.cpp", "Built before Dent runs: bash scripts/install-llama-cpp.sh. Dent uses llama-server to chat."),
+        ("Install", "bash scripts/install.sh, from the Dent folder. Then dent chat from any folder."),
+    ]),
+]
+
+
+def as_text() -> str:
+    lines = []
+    for title, items in SECTIONS:
+        lines.append(f"[b]{title}[/b]")
+        for name, text in items:
+            lines.append(f"  [b]{name}[/b]\n      {text}")
+        lines.append("")
+    return "\n".join(lines).rstrip()
