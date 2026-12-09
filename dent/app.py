@@ -784,6 +784,15 @@ class CommandsScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
+# Overclock (as in Vega): the stronger model is brought in for one task. It is slow, so it is
+# asked to be economical and to plan in short steps; the plan is approved before anything changes.
+OC_BRIEF = ("[OVERCLOCK -- you are the stronger model, brought in because this task needs more care. "
+            "You are slow, so be economical: think in short steps, read only the code involved, check "
+            "your hypothesis with one tool call, then give a plan of at most about 12 lines that names "
+            "the exact files, functions and the change. A faster model will implement it once the user "
+            "approves.]\n\n")
+
+
 class ChatScreen(DentScreen):
     """Talk to the base or higher model of the active configuration."""
 
