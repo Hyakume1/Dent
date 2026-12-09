@@ -20,6 +20,24 @@ if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)';
     exit 1
 fi
 
+say "Checking the prerequisite: llama.cpp"
+shopt -s nullglob
+llama_found=""
+for candidate in "$HOME"/llama.cpp/build*/bin/llama-bench; do llama_found="$candidate"; done
+if [ -z "$llama_found" ] && command -v llama-bench >/dev/null 2>&1; then llama_found="$(command -v llama-bench)"; fi
+if [ -z "$llama_found" ]; then
+    cat >&2 <<MSG
+llama.cpp is not built yet. Dent needs it before it can run.
+Build it first, then run this installer again:
+
+  bash scripts/install-llama-cpp.sh
+
+(see DEPENDENCIES.md for the tools it needs)
+MSG
+    exit 1
+fi
+echo "Found llama-bench: $llama_found"
+
 say "Creating the environment in $venv"
 python3 -m venv "$venv"
 "$venv/bin/python" -m pip install --quiet --upgrade pip
@@ -33,7 +51,7 @@ ln -sfn "$venv/bin/dent" "$bin_dir/dent"
 echo "Linked $bin_dir/dent"
 
 say "Checking the rest of the requirements"
-"$venv/bin/dent" --check || echo "Some requirements are missing (marked above). Dent still opens; see DEPENDENCIES.md."
+"$venv/bin/dent" --check || echo "Some requirements are missing (marked above). See DEPENDENCIES.md."
 
 case ":$PATH:" in
     *":$bin_dir:"*) ;;

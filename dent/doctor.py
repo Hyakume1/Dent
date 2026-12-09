@@ -11,7 +11,7 @@ from pathlib import Path
 from .runtime import find_llama_bench
 from .settings import CONFIG_PATH, load
 
-LLAMA_HINT = "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
+LLAMA_HINT = "required before Dent can run. Build it with scripts/install-llama-cpp.sh (see DEPENDENCIES.md)"
 
 
 def _writable(path: Path) -> bool:

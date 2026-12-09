@@ -46,19 +46,30 @@ dent --check
 
 ## Install and run
 
-Requires Python 3.11 or newer. From the Dent folder, run one command:
+### Prerequisites
+
+- **Python 3.11 or newer.**
+- **llama.cpp, built.** Dent runs models through it, so build it before installing Dent:
+
+  ```sh
+  bash scripts/install-llama-cpp.sh
+  ```
+
+  This needs git, cmake and a C++ compiler. The script lists what is missing and how to install it on your system.
+
+### Install
+
+From the Dent folder, run one command:
 
 ```sh
 bash scripts/install.sh
 ```
 
-It creates the Python environment, installs Dent, and makes the `dent` command work from any folder. Then open a new terminal and run:
+It stops with instructions if llama.cpp is not built. Otherwise it creates the Python environment, installs Dent, and makes the `dent` command work from any folder. Then open a new terminal and run:
 
 ```sh
 dent chat
 ```
-
-The installer also prints any missing requirements. Dent needs llama.cpp to chat; build it with `bash scripts/install-llama-cpp.sh`.
 
 Dent is being built for Linux. Windows support is paused for now.
 

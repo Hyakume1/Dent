@@ -77,7 +77,7 @@ def _bench_summary(s: Settings, hw: Hardware) -> str:
     binary = find_llama_bench(s.llama_bench_path)
     lines = [
         f"llama-bench: {binary}" if binary
-        else "llama-bench: NOT FOUND. Speeds are estimates. Install it with scripts/install-llama-cpp.sh"
+        else "llama-bench: NOT FOUND. Speeds are estimates. llama.cpp is a prerequisite: see the README"
     ]
     measured = {k: v for k, v in hw.speed_tests.items()}
     for key, value in measured.items():
@@ -664,7 +664,7 @@ class ChatScreen(DentScreen):
         if binary is None:
             self.app.call_from_thread(
                 self._set_ready, False,
-                "llama-server not found. Run scripts/install-llama-cpp.sh, then open Chat again.")
+                "llama-server not found. llama.cpp is a prerequisite: build it (see the README), then open Chat again.")
             return
         self.app.call_from_thread(self._set_ready, False, f"Loading {name}... big models take a minute.")
         try:
