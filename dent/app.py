@@ -47,6 +47,7 @@ from .refs import (
     location_of,
     path_ref,
 )
+from .bandwidth import describe, measure_copy_gbps, resolve
 from .catalog import chat_model, image_model
 from .settings import Settings
 
@@ -54,7 +55,10 @@ NONE = "none"
 
 
 def current_hardware(s: Settings) -> Hardware:
-    return detect(s.model_path).with_override(s.gpu_vram_gib)
+    hw = detect(s.model_path).with_override(s.gpu_vram_gib)
+    if s.ram_copy_for == hw.fingerprint:
+        hw = hw.with_measured_ram(s.ram_copy_gbps)
+    return hw
 
 
 def active_profile(s: Settings) -> Profile | None:
@@ -94,6 +98,8 @@ class HomeScreen(DentScreen):
 
     def on_mount(self) -> None:
         self.refresh_status()
+        if current_hardware(self.app.settings).ram_copy_gbps is None:
+            self.app.start_measurement()
 
     def on_screen_resume(self) -> None:
         self.refresh_status()
@@ -317,6 +323,13 @@ class HardwareScreen(DentScreen):
         s = self.app.settings
         hw = current_hardware(s)
         yield Static("\n".join(hw.summary_lines()), id="hw-details")
+        yield Static("\n".join(describe(resolve(hw))), id="bw-details")
+        with Horizontal(classes="buttons"):
+            yield Button("Measure memory speed again", id="measure")
+        yield Label(
+            "Speeds are estimates from these figures. They are not a benchmark of the model itself.",
+            classes="hint",
+        )
         yield Label(
             "If the GPU memory is wrong or not detected, type it here in GiB (leave empty to use detection).",
             classes="hint",
@@ -333,6 +346,16 @@ class HardwareScreen(DentScreen):
             yield Button("Save", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
+
+    @on(Button.Pressed, "#measure")
+    def measure(self) -> None:
+        self.query_one("#bw-details", Static).update("Measuring memory speed...")
+        self.app.start_measurement()
+
+    def refresh_status(self) -> None:
+        hw = current_hardware(self.app.settings)
+        self.query_one("#hw-details", Static).update("\n".join(hw.summary_lines()))
+        self.query_one("#bw-details", Static).update("\n".join(describe(resolve(hw))))
 
     @on(Button.Pressed, "#save")
     def save(self) -> None:
@@ -516,6 +539,23 @@ class DentApp(App):
 
     def save_settings(self) -> None:
         settings_mod.save(self.settings, self._settings_path)
+
+    def start_measurement(self) -> None:
+        self.run_measurement()
+
+    @work(thread=True, exclusive=True, group="measure")
+    def run_measurement(self) -> None:
+        copy_gbps = measure_copy_gbps()
+        fingerprint = detect(self.settings.model_path).fingerprint
+        self.call_from_thread(self._store_measurement, copy_gbps, fingerprint)
+
+    def _store_measurement(self, copy_gbps: float, fingerprint: str) -> None:
+        self.settings.ram_copy_gbps = copy_gbps
+        self.settings.ram_copy_for = fingerprint
+        self.save_settings()
+        for screen in self.screen_stack:
+            if isinstance(screen, (HomeScreen, HardwareScreen)):
+                screen.refresh_status()
 
     def on_mount(self) -> None:
         self.push_screen(HomeScreen())
