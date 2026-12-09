@@ -360,7 +360,7 @@ class DownloadScreen(DentScreen):
         self.query_one("#plan-title", Label).update(f"Configuration: {profile.name}")
         self.planned = plan_downloads(s, profile)
         self._check_paths(profile)
-        self._render()
+        self.call_after_refresh(self._render)
 
     def _check_paths(self, profile: Profile) -> None:
         checks = [

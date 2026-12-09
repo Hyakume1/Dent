@@ -75,7 +75,7 @@ def test_empty_configurations_shows_guidance(tmp_path):
             await pilot.pause()
             await pilot.press("enter")
             await pilot.pause()
-            hint = str(app.screen.query_one("#hint").renderable)
+            hint = str(app.screen.query_one("#hint").render())
             assert "no saved configurations" in hint.lower()
             assert app.screen.query_one("#configs").display is False
 
@@ -89,13 +89,15 @@ def test_custom_build_saves_a_named_configuration(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
+            await pilot.press("down", "enter")  # Custom build
+            await pilot.pause()
             app.screen.query_one("#name").value = "Mine"
             await pilot.pause()
             app.screen.query_one("#base-path").value = str(path)  # not a .gguf: must be refused
             await pilot.pause()
             app.screen.query_one("#save").press()
             await pilot.pause()
-            assert "not a .gguf" in str(app.screen.query_one("#error").renderable)
+            assert "not a .gguf" in str(app.screen.query_one("#error").render())
             assert type(app.screen).__name__ == "CustomScreen"
 
             app.screen.query_one("#base-path").value = ""
