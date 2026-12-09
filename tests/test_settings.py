@@ -8,7 +8,7 @@ def test_old_bare_keys_are_migrated(tmp_path):
     s = settings_mod.load(path)
     assert s.base_model == "catalog:qwen35-9b-q6"
     assert s.higher_model == "catalog:qwen36-35b-a3b-ud-q4"
-    assert s.image_model == "catalog:zimage-turbo-q5"
+    assert s.image_model == "catalog:klein-q5"  # older image picks move to the one image model
     assert s.profile is None
 
 
