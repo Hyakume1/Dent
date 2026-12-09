@@ -49,7 +49,19 @@ def load(path: Path = CONFIG_PATH) -> Settings:
     except (OSError, ValueError):
         return Settings()
     known = {k: v for k, v in data.items() if k in Settings.__dataclass_fields__}
-    return Settings(**known)
+    return _migrate(Settings(**known))
+
+
+def _migrate(s: Settings) -> Settings:
+    """Settings written by earlier versions stored bare catalog keys and a 'recommended' profile."""
+    for field_name in ("base_model", "higher_model", "image_model"):
+        value = getattr(s, field_name)
+        if value and ":" not in value:
+            setattr(s, field_name, f"catalog:{value}")
+    names = {c.get("name") for c in s.saved_configs}
+    if s.profile not in names:
+        s.profile = None
+    return s
 
 
 def save(settings: Settings, path: Path = CONFIG_PATH) -> None:
