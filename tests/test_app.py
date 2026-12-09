@@ -25,19 +25,19 @@ def test_app_starts_and_reaches_every_screen(tmp_path):
             await pilot.pause()
             assert app.screen.query_one("#menu") is not None
 
-            await pilot.press("down", "down", "enter")  # Hardware and settings
+            await pilot.press("down", "down", "down", "enter")  # Hardware and settings
             await pilot.pause()
             assert type(app.screen).__name__ == "HardwareScreen"
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("up", "up", "enter")  # Configurations
+            await pilot.press("up", "up", "up", "up", "enter")  # Configurations (Chat is first)
             await pilot.pause()
             assert type(app.screen).__name__ == "ConfigurationsScreen"
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("down", "enter")  # Custom build
+            await pilot.press("down", "down", "enter")  # Custom build
             await pilot.pause()
             assert type(app.screen).__name__ == "CustomScreen"
 
@@ -89,7 +89,7 @@ def test_custom_build_saves_a_named_configuration(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "enter")  # Custom build
+            await pilot.press("down", "down", "enter")  # Custom build
             await pilot.pause()
             app.screen.query_one("#name").value = "Mine"
             await pilot.pause()
@@ -122,7 +122,7 @@ def test_choose_for_me_fills_the_slots_for_this_computer(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "enter")  # Custom build
+            await pilot.press("down", "down", "enter")  # Custom build
             await pilot.pause()
             app.screen.query_one("#choose").press()
             await pilot.pause()
