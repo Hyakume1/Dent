@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import os
 import shutil
 import subprocess
 import sys
@@ -12,12 +11,7 @@ from pathlib import Path
 from .runtime import find_llama_bench
 from .settings import CONFIG_PATH, load
 
-LLAMA_HINT = (
-    "run scripts\\install-llama-cpp.ps1 on Windows or scripts/install-llama-cpp.sh elsewhere "
-    "(see DEPENDENCIES.md for the install commands)"
-    if os.name == "nt"
-    else "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
-)
+LLAMA_HINT = "run scripts/install-llama-cpp.sh (see DEPENDENCIES.md for the install commands)"
 
 
 def _writable(path: Path) -> bool:
@@ -42,20 +36,8 @@ def _tool_version(tool: str, flag: str = "--version") -> str | None:
     return out.strip().splitlines()[0] if out.strip() else path
 
 
-WINDOWS = os.name == "nt"
-
-
 def _has_compiler() -> bool:
-    names = ("cl", "g++", "clang++") if WINDOWS else ("c++", "g++", "clang++")
-    if any(shutil.which(c) for c in names):
-        return True
-    return WINDOWS and _visual_studio_installed()
-
-
-def _visual_studio_installed() -> bool:
-    """Visual Studio (or its Build Tools) registers itself; vswhere lists it."""
-    base = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    return (Path(base) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe").is_file()
+    return any(shutil.which(c) for c in ("c++", "g++", "clang++"))
 
 
 def _module(name: str) -> str | None:
@@ -89,11 +71,10 @@ def run_checks() -> list[tuple[str, bool, bool, str]]:
                     cmake if cmake_ok else ("too old: " + (cmake or "") if cmake else "missing: needed to build llama.cpp")))
     results.append(("git", shutil.which("git") is not None, True,
                     _tool_version("git") or "missing: needed to download llama.cpp"))
-    results.append(("C++ compiler (g++, clang++ or Visual Studio)", _has_compiler(), True,
+    results.append(("C++ compiler (g++ or clang++)", _has_compiler(), True,
                     "found" if _has_compiler() else "missing: needed to build llama.cpp"))
-    if not WINDOWS:  # Windows builds use Visual Studio, not make
-        results.append(("make", shutil.which("make") is not None, True,
-                        "found" if shutil.which("make") else "missing: needed to build llama.cpp"))
+    results.append(("make", shutil.which("make") is not None, True,
+                    "found" if shutil.which("make") else "missing: needed to build llama.cpp"))
 
     binary = find_llama_bench(settings.llama_bench_path)
     if binary is None:

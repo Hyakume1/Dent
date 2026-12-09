@@ -10,16 +10,12 @@ from pathlib import Path
 
 
 def _config_dir() -> Path:
-    if platform.system() == "Windows":
-        return Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Dent"
     if platform.system() == "Darwin":
         return Path.home() / "Library" / "Application Support" / "Dent"
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dent"
 
 
 def _default_model_dir() -> Path:
-    if platform.system() == "Windows":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Dent" / "models"
     return Path.home() / ".local" / "share" / "dent" / "models"
 
 

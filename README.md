@@ -35,7 +35,7 @@ The full list, with install commands for Arch, Debian/Ubuntu, Fedora and macOS, 
   scripts/install-llama-cpp.sh
   ```
 
-  On Windows, run `scripts\install-llama-cpp.ps1` in PowerShell instead. This needs `git`, `cmake` and a C++ compiler. If the CUDA toolkit (`nvcc`) is installed, the build uses NVIDIA GPU support. Dent looks for the binary on your PATH, in `~/llama.cpp/build*/bin`, or at the path you set on the Hardware screen.
+  This needs `git`, `cmake` and a C++ compiler. If the CUDA toolkit (`nvcc`) is installed, the build uses NVIDIA GPU support. Dent looks for the binary on your PATH, in `~/llama.cpp/build*/bin`, or at the path you set on the Hardware screen.
 - Optional: an NVIDIA driver (`nvidia-smi`) for GPU detection. AMD and Apple Silicon are detected too.
 
 Check everything at any time with:
@@ -55,28 +55,21 @@ pip install -e .
 dent
 ```
 
-On Windows (PowerShell):
-
-```powershell
-py -m venv .venv
-.venv\Scripts\activate
-pip install -e .
-dent
-```
+Dent is being built for Linux. Windows support is paused for now.
 
 Or run it without installing: `python -m dent`. Run `dent --check` first if anything seems off.
 
 ## Where things are stored
 
-- Settings: `~/.config/dent/settings.json` on Linux (`%APPDATA%\Dent` on Windows, `~/Library/Application Support/Dent` on macOS).
-- Models: `~/.local/share/dent/models` on Linux (`%LOCALAPPDATA%\Dent\models` on Windows). Change it in *Hardware and settings*.
+- Settings: `~/.config/dent/settings.json`.
+- Models: `~/.local/share/dent/models`. Change it in *Hardware and settings*.
 
 ## Detection
 
 - **NVIDIA**: `nvidia-smi`.
 - **AMD on Linux**: the amdgpu sysfs VRAM figure.
 - **Apple Silicon**: unified memory, treated as about 70% usable for the GPU.
-- **Anything else** (Intel, AMD on Windows, and so on): not detected, so Dent plans for CPU only. Type the GPU memory into *Hardware and settings* to fix that.
+- **Anything else** (Intel, and so on): not detected, so Dent plans for CPU only. Type the GPU memory into *Hardware and settings* to fix that.
 
 ## Tests
 
