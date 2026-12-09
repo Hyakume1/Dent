@@ -130,3 +130,14 @@ CommandsScreen {
 #commands-scroll {
     height: 1fr;
 }
+
+#chat-buttons {
+    height: auto;
+    width: 100%;
+    margin-top: 1;
+}
+#chat-buttons Button {
+    min-width: 12;
+    width: auto;
+    margin-right: 1;
+}

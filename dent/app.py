@@ -671,11 +671,12 @@ class ChatScreen(DentScreen):
             yield Input(value=os.getcwd(), placeholder="Folder the agent works in", id="workspace",
                         disabled=True)
             yield Input(placeholder="Type a message and press Enter", id="prompt", disabled=True)
-            with Horizontal(classes="buttons"):
+            with Horizontal(id="chat-buttons"):
                 yield Button("Stop", id="stop", disabled=True)
-                yield Button("Use higher model", id="switch")
+                yield Button("Redo", id="redo")
+                yield Button("Higher model", id="switch")
                 yield Button("New chat", id="reset")
-                yield Button("Unload model", id="unload")
+                yield Button("Unload", id="unload")
                 yield Button("Commands", id="commands")
         yield Footer()
 
@@ -748,9 +749,12 @@ class ChatScreen(DentScreen):
         if not text or self.busy or self.app.chat_server is None:
             return
         event.input.value = ""
+        self._submit(text)
+
+    def _submit(self, text: str) -> None:
         self.busy = True
         self._stop_reply.clear()
-        event.input.disabled = True
+        self.query_one("#prompt", Input).disabled = True
         self.query_one("#stop", Button).disabled = False
         self.add_message("You", text)
         self.history.append({"role": "user", "content": text})
@@ -759,6 +763,25 @@ class ChatScreen(DentScreen):
             self.agent_reply(reply)
         else:
             self.stream_reply(list(self.history), reply)
+
+    @on(Button.Pressed, "#redo")
+    def redo(self) -> None:
+        """Drop the last reply (and its tool steps) and ask the same question again."""
+        if self.busy or self.app.chat_server is None:
+            return
+        last_user = max((i for i, m in enumerate(self.history) if m["role"] == "user"), default=None)
+        if last_user is None:
+            self.set_status("Nothing to redo yet. Send a message first.")
+            return
+        text = self.history[last_user]["content"]
+        del self.history[last_user:]
+        box = self.query_one("#messages", VerticalScroll)
+        children = list(box.children)
+        last_you = max((i for i, w in enumerate(children) if "you" in w.classes), default=None)
+        if last_you is not None:
+            for widget in children[last_you:]:
+                widget.remove()
+        self._submit(text)
 
     def _note(self, line: str) -> None:
         box = self.query_one("#messages", VerticalScroll)
@@ -810,7 +833,7 @@ class ChatScreen(DentScreen):
 
     def add_message(self, who: str, text: str) -> Static:
         box = self.query_one("#messages", VerticalScroll)
-        widget = Static(f"[b]{who}[/b]\n{escape(text)}", classes="msg")
+        widget = Static(f"[b]{who}[/b]\n{escape(text)}", classes=f"msg {who.lower()}")
         box.mount(widget)
         box.scroll_end(animate=False)
         return widget
