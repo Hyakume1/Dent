@@ -281,6 +281,8 @@ def test_the_chat_model_comes_back_even_when_the_picture_fails(tmp_path, monkeyp
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause(0.5)
             scr = app.screen
+            app.chat_server = type("S", (), {"stop": lambda self: events.append("stop"),
+                                             "complete": lambda self, m, t=None: None})()
             with pytest.raises(ToolError, match="out of memory"):
                 await asyncio.to_thread(scr._make_image, {"prompt": "FAIL", "file": "a.png"}, [ws])
 
