@@ -791,6 +791,7 @@ class ChatScreen(DentScreen):
                 yield Button("New chat", id="reset")
                 yield Button("Unload", id="unload")
                 yield Button("History", id="history")
+                yield Button("Overclock", id="overclock")
                 yield Button("Commands", id="commands")
         yield Footer()
 
@@ -1111,8 +1112,8 @@ class ChatScreen(DentScreen):
 
     def cmd_overclock(self, arg: str) -> None:
         if not arg:
-            self._note("Use /overclock <task>. The higher model plans it, then the base model carries it out "
-                       "and the chat goes back to the base model.")
+            self._note("Use /overclock <task>, or type the task and press Overclock. The higher model does the "
+                       "task, then the previous model is loaded back.")
             return
         if not self.app.settings.higher_model:
             self._note("Overclock needs a higher model. Set one in Custom build.")
@@ -1127,7 +1128,7 @@ class ChatScreen(DentScreen):
         self.query_one("#prompt", Input).disabled = True
         self.query_one("#stop", Button).disabled = False
         self.add_message("You", f"/overclock {arg}")
-        reply = self.add_message("Model", "Overclock: planning with the higher model...")
+        reply = self.add_message("Model", "Overclock: the higher model is working on the task...")
         self.overclock_reply(arg, reply)
 
     def _use_model(self, which: str) -> None:
@@ -1147,6 +1148,7 @@ class ChatScreen(DentScreen):
 
     @work(thread=True, exclusive=True, group="chat-overclock")
     def overclock_reply(self, task: str, widget: Static) -> None:
+        """Unload the current model, let the strongest one do the whole task, then load the previous one back."""
         note = lambda line: self.app.call_from_thread(self._note, line)  # noqa: E731
         workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
         if not workspace.is_dir():
@@ -1155,32 +1157,21 @@ class ChatScreen(DentScreen):
         roots = [workspace.resolve()] + [d for d in self.extra_dirs if d != workspace.resolve()]
         if not self.history or self.history[0].get("role") != "system":
             self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
+        previous = self.which
         final = ""
         try:
-            # 1. the higher model reads what it needs and writes a plan; it may not change anything
-            note("Overclock: the higher model is planning. This is slow, so the plan is kept short.")
+            note(f"Overclock: unloading the {previous} model and loading the higher model for this task.")
             self._load_blocking("higher")
             self.history.append({"role": "user", "content":
-                "Plan mode is on: read the files you need, but change nothing and run no commands. "
-                "Reply with a short numbered plan for this task:\n" + task})
-            self.permissions.plan_mode = True
-            try:
-                plan = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
-                                      self.permissions, cancelled=self._stop_reply.is_set)
-            finally:
-                self.permissions.plan_mode = False
+                "Do this task yourself, using the tools. Read what you need before you change anything. "
+                "When it is done, reply with a short summary.\nTask: " + task})
+            final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
+                                   self.permissions, cancelled=self._stop_reply.is_set)
             if self._stop_reply.is_set():
-                final = "(stopped during planning)"
-            else:
-                # 2. the base model carries the plan out, with the usual approvals
-                note("Plan ready. Switching to the base model to carry it out.")
-                self._load_blocking("base")
-                self.history.append({"role": "user", "content":
-                    "Carry out the plan you just made, step by step, using the tools. "
-                    "Task: " + task})
-                final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
-                                       self.permissions, cancelled=self._stop_reply.is_set)
-                note("Overclock finished. Back on the base model.")
+                final = "(stopped)"
+            note(f"Overclock finished. Unloading the higher model and loading the {previous} model back.")
+            self._load_blocking(previous)
+            note(f"Back on the {previous} model.")
         except ChatError as e:
             final = f"Error: {e}"
         self.app.call_from_thread(self._finish_agent, widget, final)
@@ -1299,6 +1290,15 @@ class ChatScreen(DentScreen):
         self.query_one("#workspace", Input).value = conv.get("workspace") or os.getcwd()
         for m in convs.visible_messages(self.history):
             self.add_message("You" if m["role"] == "user" else "Model", m["content"])
+
+    @on(Button.Pressed, "#overclock")
+    def overclock_button(self) -> None:
+        task = self.query_one("#prompt", Input).value.strip()
+        if not task:
+            self._note("Type the task in the message box, then press Overclock.")
+            return
+        self.query_one("#prompt", Input).value = ""
+        self.cmd_overclock(task)
 
     @on(Button.Pressed, "#history")
     def show_history(self) -> None:
