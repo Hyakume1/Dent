@@ -750,6 +750,8 @@ class ChatScreen(DentScreen):
         self.which = "higher" if self.which == "base" else "base"
         self.query_one("#switch", Button).label = "Use base model" if self.which == "higher" else "Use higher model"
         self.add_message("Note", f"Switching to the {self.which} model. The conversation continues.")
+        # Disable the message box now, before the old model is stopped, so nothing is sent to it.
+        self._set_ready(False, f"Loading the {self.which} model...")
         self.start_model()
 
     @on(Button.Pressed, "#unload")
