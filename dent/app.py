@@ -360,7 +360,7 @@ class DownloadScreen(DentScreen):
         self.query_one("#plan-title", Label).update(f"Configuration: {profile.name}")
         self.planned = plan_downloads(s, profile)
         self._check_paths(profile)
-        self._render()
+        self._show_plan()
 
     def _check_paths(self, profile: Profile) -> None:
         checks = [
@@ -375,7 +375,7 @@ class DownloadScreen(DentScreen):
                 if problem:
                     self._problems.append(f"{role}: {problem}")
 
-    def _render(self) -> None:
+    def _show_plan(self) -> None:
         table = self.query_one("#plan", DataTable)
         if table.row_count:
             table.clear()
@@ -449,7 +449,7 @@ class DownloadScreen(DentScreen):
 
     def _refresh_after_download(self) -> None:
         self.planned = plan_downloads(self.app.settings, active_profile(self.app.settings))
-        self._render()
+        self._show_plan()
 
 
 def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tuple[str, str]]:
