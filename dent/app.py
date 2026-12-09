@@ -9,6 +9,7 @@ already has. Nothing is downloaded until the user presses Start.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from textual import on, work
@@ -601,6 +602,8 @@ class ChatScreen(DentScreen):
         self.which = which
         self.history: list[dict] = []
         self.busy = False
+        self._stop_reply = threading.Event()
+        self._closed = False
 
     def ref(self) -> str | None:
         s = self.app.settings
@@ -613,6 +616,7 @@ class ChatScreen(DentScreen):
             yield VerticalScroll(id="messages")
             yield Input(placeholder="Type a message and press Enter", id="prompt", disabled=True)
             with Horizontal(classes="buttons"):
+                yield Button("Stop", id="stop", disabled=True)
                 yield Button("Use higher model", id="switch")
                 yield Button("New chat", id="reset")
                 yield Button("Unload model", id="unload")
@@ -632,6 +636,12 @@ class ChatScreen(DentScreen):
             return
         self.query_one("#switch", Button).disabled = self.app.settings.higher_model is None
         self.start_model()
+
+    def on_unmount(self) -> None:
+        # Leaving the chat unloads the model, even if it was still loading.
+        self._closed = True
+        self._stop_reply.set()
+        self.app.stop_chat_server()
 
     def set_status(self, text: str) -> None:
         self.query_one("#chat-status", Static).update(text)
@@ -659,9 +669,15 @@ class ChatScreen(DentScreen):
         self.app.call_from_thread(self._set_ready, False, f"Loading {name}... big models take a minute.")
         try:
             self.app.start_chat_server(binary, chat_file(ref, s.model_path))
-            self.app.chat_server.wait_until_ready()
+            self.app.chat_server.wait_until_ready(cancelled=lambda: self._closed)
         except ChatError as e:
-            self.app.call_from_thread(self._set_ready, False, f"Could not load {name}: {e}")
+            if self._closed:
+                self.app.stop_chat_server()
+            else:
+                self.app.call_from_thread(self._set_ready, False, f"Could not load {name}: {e}")
+            return
+        if self._closed:  # left the screen while loading
+            self.app.stop_chat_server()
             return
         self.app.call_from_thread(self._set_ready, True, f"{name} is ready. Type a message below.")
 
@@ -672,7 +688,9 @@ class ChatScreen(DentScreen):
             return
         event.input.value = ""
         self.busy = True
+        self._stop_reply.clear()
         event.input.disabled = True
+        self.query_one("#stop", Button).disabled = False
         self.add_message("You", text)
         self.history.append({"role": "user", "content": text})
         reply = self.add_message("Model", "...")
@@ -690,7 +708,7 @@ class ChatScreen(DentScreen):
         server = self.app.chat_server
         reply = ""
         try:
-            for piece in server.stream_reply(messages):
+            for piece in server.stream_reply(messages, cancelled=self._stop_reply.is_set):
                 reply += piece
                 self.app.call_from_thread(widget.update, f"[b]Model[/b]\n{escape(reply)}")
         except ChatError as e:
@@ -707,9 +725,14 @@ class ChatScreen(DentScreen):
         else:
             widget.update("[b]Model[/b]\n(no reply)")
         self.busy = False
+        self.query_one("#stop", Button).disabled = True
         prompt = self.query_one("#prompt", Input)
         prompt.disabled = False
         prompt.focus()
+
+    @on(Button.Pressed, "#stop")
+    def stop_reply(self) -> None:
+        self._stop_reply.set()
 
     @on(Button.Pressed, "#reset")
     def new_chat(self) -> None:

@@ -87,7 +87,8 @@ class ChatServer:
             time.sleep(0.5)
         raise ChatError("the model did not finish loading in time")
 
-    def stream_reply(self, messages: list[dict], max_tokens: int = 1024) -> Iterator[str]:
+    def stream_reply(self, messages: list[dict], max_tokens: int = 1024,
+                     cancelled=lambda: False) -> Iterator[str]:
         # Qwen3-style models think before answering; turn that off so the reply is the answer.
         body = json.dumps({
             "messages": messages, "stream": True, "max_tokens": max_tokens,
@@ -99,6 +100,8 @@ class ChatServer:
         try:
             with urllib.request.urlopen(req, timeout=300) as resp:
                 for raw in resp:
+                    if cancelled():
+                        return  # leaving the with-block closes the connection; the server stops generating
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data: "):
                         continue
