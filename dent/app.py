@@ -29,9 +29,10 @@ from textual.widgets import (
 )
 
 from . import download, settings as settings_mod
-from .catalog import CHAT_MODELS, IMAGE_MODELS
+from .catalog import CHAT_MODELS, IMAGE_MODELS, chat_model, image_model
 from .hardware import Hardware, detect
 from .profiles import PRESETS, Profile, all_profiles, fit_label, plan_downloads
+from .recommend import chat_fit, image_fit
 from .settings import Settings
 
 CUSTOM = "custom"
@@ -272,6 +273,8 @@ class DownloadScreen(DentScreen):
     def on_mount(self) -> None:
         s = self.app.settings
         profile = active_profile(s)
+        self.planned: list = []
+        self._cancel = False
         table = self.query_one("#plan", DataTable)
         table.add_columns("File", "Size", "Status")
         if profile is None:
@@ -344,7 +347,6 @@ class DownloadScreen(DentScreen):
         for row_index, p in enumerate(self.planned):
             table.update_cell_at((row_index, 2), "ready")
         self.query_one("#start", Button).disabled = True
-        self.app.settings.profile = self.app.settings.profile  # nothing to change; kept for clarity of state
 
 
 def _chat_name(key: str | None) -> str:
@@ -361,9 +363,6 @@ def _image_name(key: str | None) -> str:
 
 def _mark(options: list[tuple[str, str]], hw: Hardware) -> list[tuple[str, str]]:
     """Mark the options that will not run here, so people can see why before picking them."""
-    from .catalog import chat_model, image_model
-    from .recommend import chat_fit, image_fit
-
     marked = []
     for label, key in options:
         try:

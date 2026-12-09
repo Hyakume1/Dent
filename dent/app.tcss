@@ -1,0 +1,78 @@
+Screen {
+    background: $surface;
+}
+
+#home {
+    height: 1fr;
+}
+
+#menu-col {
+    width: 34;
+    padding: 1 2;
+    border-right: tall $primary;
+}
+
+#status-col {
+    padding: 1 2;
+    width: 1fr;
+}
+
+.title {
+    text-style: bold;
+    color: $accent;
+    margin-bottom: 1;
+}
+
+.hint {
+    color: $text-muted;
+    margin: 0 0 1 0;
+}
+
+.error {
+    color: $error;
+}
+
+#menu {
+    height: auto;
+}
+
+#configs {
+    height: auto;
+    max-height: 12;
+    margin: 1 2;
+}
+
+#blurb {
+    margin: 0 2;
+}
+
+#plan {
+    height: auto;
+    max-height: 14;
+    margin: 1 2;
+}
+
+#bar {
+    margin: 1 2;
+}
+
+#status {
+    margin: 0 2;
+}
+
+CustomScreen, HardwareScreen, DownloadScreen {
+    padding: 1 2;
+}
+
+Select, Input {
+    margin-bottom: 1;
+}
+
+.buttons {
+    height: auto;
+    margin-top: 1;
+}
+
+.buttons Button {
+    margin-right: 2;
+}
