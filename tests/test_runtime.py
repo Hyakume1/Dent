@@ -37,7 +37,6 @@ def test_benchmark_rejects_unreadable_output(tmp_path):
 def test_find_uses_configured_path_first(tmp_path):
     binary = fake_bench(tmp_path, "exit 0\n")
     assert find_llama_bench(str(binary)) == binary
-    assert find_llama_bench(str(tmp_path / "missing")) is None or True
 
 
 def _gpu_hw(speed_tests=None):
