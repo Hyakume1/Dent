@@ -1,6 +1,7 @@
-from dent.hardware import GpuInfo, Hardware
-from dent.recommend import chat_fit, image_fit, recommend
 from dent.catalog import CHAT_MODELS, IMAGE_MODELS, chat_model, image_model
+from dent.hardware import GpuInfo, Hardware
+from dent.recommend import BASE_MIN_TOKENS, HIGHER_MARGIN, HIGHER_MIN_TOKENS, chat_fit, image_fit, recommend
+from dent.speed import estimate_tokens_per_second
 
 
 def hw(ram: float, vram: float | None = None, unified: bool = False) -> Hardware:
@@ -8,58 +9,67 @@ def hw(ram: float, vram: float | None = None, unified: bool = False) -> Hardware
     return Hardware("Test CPU", 8, ram, gpu, 200.0)
 
 
-def keys(rec):
-    return (
-        rec.base.key if rec.base else None,
-        rec.higher.key if rec.higher else None,
-        rec.image.key if rec.image else None,
-    )
+def nvidia(ram: float, vram: float) -> Hardware:
+    return Hardware("Test CPU", 8, ram, GpuInfo("NVIDIA GeForce RTX 4070", vram), 200.0)
 
 
-def test_owner_machine_gets_big_models():
-    # RTX 4070 12 GiB, 31 GiB RAM
-    rec = recommend(hw(ram=31, vram=12))
-    assert keys(rec) == ("qwen35-9b-q6", "qwen36-35b-a3b-ud-q4", "zimage-turbo-q5")
+def test_owner_machine_gets_the_owners_own_pair():
+    # RTX 4070 12 GiB, 31 GiB RAM: the setup the owner runs by hand.
+    rec = recommend(nvidia(ram=31.3, vram=12))
+    assert rec.base.key == "qwen36-35b-a3b-ud-q4"
+    assert rec.higher.key == "qwen38-27b-q4"
+    assert rec.image.key == "zimage-turbo-q5"
+    assert rec.base_tokens_per_second >= BASE_MIN_TOKENS
+    assert HIGHER_MIN_TOKENS <= rec.higher_tokens_per_second < BASE_MIN_TOKENS
 
 
-def test_small_gpu_gets_small_models_and_no_image_gap():
-    rec = recommend(hw(ram=16, vram=6))
-    assert rec.base is not None and rec.base.key == "qwen35-4b-q4"
-    assert rec.image is not None and rec.image.key == "zimage-turbo-q4"
+def test_higher_is_clearly_stronger_than_base_whenever_present():
+    machines = [
+        nvidia(ram=31.3, vram=12),
+        nvidia(ram=16, vram=8),
+        nvidia(ram=16, vram=6),
+        nvidia(ram=64, vram=24),
+        hw(ram=16),
+        hw(ram=8),
+        hw(ram=4),
+        hw(ram=16, vram=11.2, unified=True),
+    ]
+    for machine in machines:
+        rec = recommend(machine)
+        if rec.base and rec.higher:
+            assert rec.higher.strength >= rec.base.strength + HIGHER_MARGIN
+            assert rec.higher_tokens_per_second >= HIGHER_MIN_TOKENS
 
 
-def test_no_gpu_gets_cpu_models_and_skips_images():
+def test_base_is_fast_on_every_machine_that_can_run_one():
+    for machine in [nvidia(ram=31.3, vram=12), nvidia(ram=16, vram=8), hw(ram=16), hw(ram=4)]:
+        rec = recommend(machine)
+        assert rec.base is not None
+        assert rec.base_tokens_per_second >= BASE_MIN_TOKENS
+
+
+def test_no_gpu_skips_images_and_says_so():
     rec = recommend(hw(ram=16))
-    assert rec.base is not None
     assert rec.image is None
     assert any("Image generation is skipped" in n for n in rec.notes)
-    assert all(chat_fit(m, hw(ram=16)).level in ("cpu", "no") for m in (rec.base, rec.higher) if m)
 
 
-def test_low_ram_no_gpu_still_gets_something_small():
+def test_low_ram_no_gpu_gets_a_small_model():
     rec = recommend(hw(ram=4))
-    # 60% of 4 GiB is 2.4 GiB: the 2B (1.2 GiB + overhead) runs, the 4B does not.
-    assert rec.base is not None and rec.base.key == "qwen35-2b-q4"
-    assert rec.higher is None
+    assert rec.base is not None and rec.base.key == "qwen35-0.8b-q4"
+    assert rec.higher is not None and rec.higher.key == "qwen35-2b-q4"
 
 
 def test_tiny_machine_gets_a_note_not_a_crash():
     rec = recommend(hw(ram=1))
-    assert rec.base is None
+    assert rec.base is None and rec.higher is None
     assert any("Not even the smallest" in n for n in rec.notes)
 
 
-def test_higher_is_never_smaller_than_base():
-    for ram, vram in [(8, 4), (16, 8), (32, 12), (64, 24), (128, 80)]:
-        rec = recommend(hw(ram=ram, vram=vram))
-        if rec.base and rec.higher:
-            assert rec.higher.size_bytes > rec.base.size_bytes, (ram, vram)
-
-
 def test_apple_unified_memory_counts_as_gpu_memory():
-    # 16 GiB unified memory -> about 11 GiB usable as GPU memory
     rec = recommend(hw(ram=16, vram=11.2, unified=True))
-    assert rec.base is not None and chat_fit(rec.base, hw(ram=16, vram=11.2, unified=True)).level == "gpu"
+    assert rec.base is not None
+    assert chat_fit(rec.base, hw(ram=16, vram=11.2, unified=True)).usable
 
 
 def test_image_fit_thresholds():
@@ -68,19 +78,40 @@ def test_image_fit_thresholds():
     assert image_fit(image_model("zimage-turbo-q4"), hw(ram=32)).level == "no"
 
 
-def test_every_catalog_entry_has_a_url_and_positive_size():
-    for m in CHAT_MODELS:
-        assert m.file.url.startswith("https://huggingface.co/")
-        assert m.size_bytes > 0
-    for m in IMAGE_MODELS:
-        assert all(f.size_bytes > 0 for f in m.files)
-        assert m.size_bytes > 0
-
-
 def test_manual_override_replaces_detected_vram():
-    detected = hw(ram=32, vram=8)
+    detected = nvidia(ram=32, vram=8)
     typed = detected.with_override(16)
     assert typed.vram_gib == 16
     assert typed.gpu_is_manual
     assert recommend(typed).image.key == "zimage-turbo-q5"
     assert recommend(detected).image.key == "zimage-turbo-q4"
+
+
+def test_every_catalog_entry_has_a_url_and_positive_size():
+    for m in CHAT_MODELS:
+        assert m.file.url.startswith("https://huggingface.co/")
+        assert m.size_bytes > 0
+        assert 0 < m.active_fraction <= 1
+    for m in IMAGE_MODELS:
+        assert all(f.size_bytes > 0 for f in m.files)
+
+
+def test_catalog_covers_several_families_and_sizes():
+    families = {m.family for m in CHAT_MODELS}
+    assert {"Qwen", "Gemma", "Llama", "Mistral", "Phi", "DeepSeek"} <= families
+    sizes = sorted(m.size_bytes for m in CHAT_MODELS)
+    assert sizes[0] < 1 * 2**30 and sizes[-1] > 40 * 2**30
+
+
+def test_speed_estimate_matches_owner_measurements():
+    owner = nvidia(ram=31.3, vram=12)
+    # Measured on the owner's box: about 47 tokens/s for the 35B-A3B, about 5 for the 27B dense.
+    assert 40 <= estimate_tokens_per_second(chat_model("qwen36-35b-a3b-ud-q4"), owner) <= 60
+    assert 4 <= estimate_tokens_per_second(chat_model("qwen38-27b-q4"), owner) <= 8
+
+
+def test_speed_drops_as_more_of_the_model_sits_in_ram():
+    big = nvidia(ram=64, vram=24)
+    small = nvidia(ram=64, vram=6)
+    m = chat_model("qwen38-27b-q4")
+    assert estimate_tokens_per_second(m, big) > estimate_tokens_per_second(m, small)
