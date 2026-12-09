@@ -58,7 +58,7 @@ from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
 from .agent import SYSTEM_PROMPT, Permissions, ToolError, inside, run_agent_turn, undo_last
-from .imagegen import ImageError, build_command, find_sd_cli, generate, image_files, image_size
+from .imagegen import DEFAULT_STRENGTH, ImageError, build_command, find_sd_cli, generate, image_files
 from . import conversations as convs
 from datetime import datetime
 from .help import as_text
@@ -637,6 +637,20 @@ class ApprovalScreen(ModalScreen[str]):
         self.dismiss("deny")
 
 
+class LiveServer:
+    """What the agent talks to: whichever chat server is loaded now. Making a picture unloads and
+    reloads the chat model, so a reference taken at the start of a turn would be stale."""
+
+    def __init__(self, app: "DentApp") -> None:
+        self.app = app
+
+    def complete(self, messages: list[dict], tools: list[dict] | None = None) -> dict:
+        server = self.app.chat_server
+        if server is None:
+            raise ChatError("The chat model is not loaded.")
+        return server.complete(messages, tools)
+
+
 class PlanScreen(ModalScreen[tuple]):
     """The strong model's plan, with the choices Vega offers: implement, keep, revise, or stop."""
 
@@ -1132,6 +1146,53 @@ class ChatScreen(DentScreen):
         box.scroll_end(animate=False)
 
     @work(thread=True, exclusive=True, group="chat-agent")
+    def _image_maker(self):
+        """The make_image tool, offered only when this configuration has an image model."""
+        return self._make_image if self.app.settings.image_model else None
+
+    def _make_image(self, args: dict, roots: list[Path]) -> str:
+        """Runs in the agent's worker thread. Unloads the chat model to free the GPU, makes the
+        picture, then loads the same chat model again, even when making it failed."""
+        settings = self.app.settings
+        prompt = (args.get("prompt") or "").strip()
+        if not prompt:
+            raise ToolError("Say what the picture should show.")
+        file = (args.get("file") or "").strip()
+        if not file:
+            raise ToolError("Give a file name for the picture, for example images/picture.png.")
+        output = inside(roots, file)
+        if output.suffix.lower() != ".png":
+            raise ToolError("Save the picture as a .png file.")
+        reference = None
+        if args.get("reference"):
+            reference = inside(roots, args["reference"])
+            if not reference.is_file():
+                raise ToolError(f"{args['reference']} is not a file in the workspace.")
+        try:
+            strength = float(args.get("strength", DEFAULT_STRENGTH))
+        except (TypeError, ValueError):
+            strength = DEFAULT_STRENGTH
+        try:
+            files = image_files(settings.image_model, settings.model_path)
+        except ImageError as e:
+            raise ToolError(str(e)) from e
+        sd = find_sd_cli(settings.sd_cli_path)
+        if sd is None:
+            raise ToolError("sd-cli is not installed, so no pictures can be made. DEPENDENCIES.md says how "
+                            "to build it (scripts/install-sd-cpp.sh).")
+        command = build_command(sd, files, prompt, output, shape=args.get("shape") or "square",
+                                reference=reference, strength=strength)
+        self.app.call_from_thread(self._note, "Making the picture. The chat model is unloaded while it works, "
+                                  "then it loads again.")
+        self.app.stop_chat_server()
+        try:
+            generate(command, output, cancelled=self._stop_reply.is_set)
+        except ImageError as e:
+            raise ToolError(str(e)) from e
+        finally:
+            self._load_blocking(self.which)
+        return f"Saved {file}."
+
     def agent_reply(self, widget: Static) -> None:
         server = self.app.chat_server
         workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
@@ -1221,8 +1282,9 @@ class ChatScreen(DentScreen):
                 self.history.append({"role": "user", "content": request})
                 self.permissions.plan_mode = True
                 try:
-                    plan = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
-                                          self.permissions, cancelled=self._stop_reply.is_set)
+                    plan = run_agent_turn(LiveServer(self.app), self.history, roots, self._ask, note,
+                                          self.permissions, cancelled=self._stop_reply.is_set,
+                                          image_maker=self._image_maker())
                 finally:
                     self.permissions.plan_mode = False
                 if self._stop_reply.is_set():
@@ -1248,8 +1310,9 @@ class ChatScreen(DentScreen):
                 self.history.append({"role": "user", "content":
                     "The plan is approved. Implement it now, step by step, using the tools. Verify the "
                     "result before you say it works.\nTask: " + task})
-                final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
-                                       self.permissions, cancelled=self._stop_reply.is_set)
+                final = run_agent_turn(LiveServer(self.app), self.history, roots, self._ask, note,
+                                       self.permissions, cancelled=self._stop_reply.is_set,
+                                       image_maker=self._image_maker())
                 note("Overclock finished.")
         except ChatError as e:
             final = f"Error: {e}"
