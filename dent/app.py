@@ -748,10 +748,6 @@ class DentApp(App):
         self.chat_server: ChatServer | None = None
         self._open_chat = open_chat
 
-    def on_mount(self) -> None:
-        if self._open_chat:
-            self.push_screen(ChatScreen())
-
     def start_chat_server(self, binary: Path, model_file: Path) -> None:
         self.stop_chat_server()
         self.chat_server = ChatServer(binary, model_file)
@@ -843,3 +839,5 @@ class DentApp(App):
 
     def on_mount(self) -> None:
         self.push_screen(HomeScreen())
+        if self._open_chat:
+            self.push_screen(ChatScreen())
