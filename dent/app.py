@@ -1107,6 +1107,84 @@ class ChatScreen(DentScreen):
             final = f"Error: {e}"
         self.app.call_from_thread(self._finish_agent, widget, final)
 
+    # ---- /overclock: the higher model plans, the base model carries the plan out ----
+
+    def cmd_overclock(self, arg: str) -> None:
+        if not arg:
+            self._note("Use /overclock <task>. The higher model plans it, then the base model carries it out "
+                       "and the chat goes back to the base model.")
+            return
+        if not self.app.settings.higher_model:
+            self._note("Overclock needs a higher model. Set one in Custom build.")
+            return
+        if not self._agent_on():
+            self._note("Overclock works in agent mode. Tick Agent first.")
+            return
+        if self.busy:
+            return
+        self.busy = True
+        self._stop_reply.clear()
+        self.query_one("#prompt", Input).disabled = True
+        self.query_one("#stop", Button).disabled = False
+        self.add_message("You", f"/overclock {arg}")
+        reply = self.add_message("Model", "Overclock: planning with the higher model...")
+        self.overclock_reply(arg, reply)
+
+    def _use_model(self, which: str) -> None:
+        self.which = which
+        self.query_one("#switch", Button).label = "Use base model" if which == "higher" else "Use higher model"
+
+    def _load_blocking(self, which: str) -> None:
+        """Load a model from the worker thread and wait until it is ready. Raises ChatError."""
+        ref = self.app.settings.higher_model if which == "higher" else self.app.settings.base_model
+        binary = find_llama_server()
+        if binary is None:
+            raise ChatError("llama-server not found. llama.cpp is a prerequisite: build it, then try again.")
+        self.app.call_from_thread(self._use_model, which)
+        self.app.call_from_thread(self._set_ready, False, f"Loading the {which} model: {display_name(ref)}...")
+        self.app.start_chat_server(binary, chat_file(ref, self.app.settings.model_path))
+        self.app.chat_server.wait_until_ready(cancelled=self._stop_reply.is_set)
+
+    @work(thread=True, exclusive=True, group="chat-overclock")
+    def overclock_reply(self, task: str, widget: Static) -> None:
+        note = lambda line: self.app.call_from_thread(self._note, line)  # noqa: E731
+        workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
+        if not workspace.is_dir():
+            self.app.call_from_thread(self._finish_agent, widget, f"The folder {workspace} does not exist.")
+            return
+        roots = [workspace.resolve()] + [d for d in self.extra_dirs if d != workspace.resolve()]
+        if not self.history or self.history[0].get("role") != "system":
+            self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
+        final = ""
+        try:
+            # 1. the higher model reads what it needs and writes a plan; it may not change anything
+            note("Overclock: the higher model is planning. This is slow, so the plan is kept short.")
+            self._load_blocking("higher")
+            self.history.append({"role": "user", "content":
+                "Plan mode is on: read the files you need, but change nothing and run no commands. "
+                "Reply with a short numbered plan for this task:\n" + task})
+            self.permissions.plan_mode = True
+            try:
+                plan = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
+                                      self.permissions, cancelled=self._stop_reply.is_set)
+            finally:
+                self.permissions.plan_mode = False
+            if self._stop_reply.is_set():
+                final = "(stopped during planning)"
+            else:
+                # 2. the base model carries the plan out, with the usual approvals
+                note("Plan ready. Switching to the base model to carry it out.")
+                self._load_blocking("base")
+                self.history.append({"role": "user", "content":
+                    "Carry out the plan you just made, step by step, using the tools. "
+                    "Task: " + task})
+                final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
+                                       self.permissions, cancelled=self._stop_reply.is_set)
+                note("Overclock finished. Back on the base model.")
+        except ChatError as e:
+            final = f"Error: {e}"
+        self.app.call_from_thread(self._finish_agent, widget, final)
+
     def _finish_agent(self, widget: Static, final: str) -> None:
         if not self._closed:
             widget.update(f"[b]Model[/b]\n{escape(final)}")
@@ -1297,7 +1375,7 @@ TYPED_COMMANDS = {
     "copy": ChatScreen.cmd_copy, "compact": ChatScreen.cmd_compact, "undo": ChatScreen.cmd_undo,
     "plan": ChatScreen.cmd_plan, "permissions": ChatScreen.cmd_permissions,
     "add-dir": ChatScreen.cmd_add_dir, "doctor": ChatScreen.cmd_doctor, "config": ChatScreen.cmd_config,
-    "history": ChatScreen.cmd_history,
+    "history": ChatScreen.cmd_history, "overclock": ChatScreen.cmd_overclock,
 }
 ALWAYS_ALLOWED = {"help", "status", "copy", "permissions", "plan", "doctor", "config", "export", "add-dir"}
 

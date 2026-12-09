@@ -20,6 +20,9 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/doctor", "Check the requirements and list anything missing."),
         ("/config", "Open Hardware and settings."),
         ("/history", "Browse saved conversations. Open one to carry on, or delete it."),
+        ("/overclock <task>", "For one hard task. The higher model reads the code and plans (read only). "
+                              "Then the base model carries the plan out with your approvals, and the chat "
+                              "goes back to the base model. Needs agent mode and a higher model. Two model loads."),
     ]),
     ("Starting Dent", [
         ("dent", "Open the main menu."),
