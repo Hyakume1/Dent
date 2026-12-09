@@ -57,7 +57,8 @@ from rich.markup import escape
 from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
-from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn, undo_last
+from .agent import SYSTEM_PROMPT, Permissions, ToolError, inside, run_agent_turn, undo_last
+from .imagegen import ImageError, build_command, find_sd_cli, generate, image_files, image_size
 from . import conversations as convs
 from datetime import datetime
 from .help import as_text
@@ -619,7 +620,7 @@ class ApprovalScreen(ModalScreen[str]):
         self.description = description
 
     def compose(self) -> ComposeResult:
-        what = "run a command" if self.kind == "run" else "change a file"
+        what = {"run": "run a command", "image": "make an image"}.get(self.kind, "change a file")
         with Vertical(id="approval"):
             yield Static(f"The agent wants to {what}:", classes="title")
             yield Static(escape(self.description), id="approval-text")
@@ -1142,9 +1143,10 @@ class ChatScreen(DentScreen):
             self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
         try:
             final = run_agent_turn(
-                server, self.history, roots, self._ask,
+                LiveServer(self.app), self.history, roots, self._ask,
                 lambda line: self.app.call_from_thread(self._note, line),
                 self.permissions, cancelled=self._stop_reply.is_set,
+                image_maker=self._image_maker(),
             )
         except ChatError as e:
             final = f"Error: {e}"

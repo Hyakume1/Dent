@@ -15,6 +15,8 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from .imagegen import SHAPES
+
 MAX_STEPS = 12                 # tool rounds per message before the agent stops and reports
 MAX_RESULT_CHARS = 4000        # tool output sent back to the model; keeps the 4k context usable
 MAX_READ_BYTES = 200_000
@@ -69,10 +71,26 @@ TOOLS = [
             "command": {"type": "string"}}, "required": ["command"]}}},
 ]
 
+# Offered only when the configuration has an image model (see run_agent_turn).
+IMAGE_TOOL = {"type": "function", "function": {
+    "name": "make_image",
+    "description": "Make a picture with the image model and save it in the workspace as a .png. Give "
+                   "'reference' to start from an existing image in the workspace: a small strength keeps it "
+                   "close, a large one changes it more. You cannot see the reference, so describe its style "
+                   "and what to change in the prompt. Needs the user's approval.",
+    "parameters": {"type": "object", "properties": {
+        "prompt": {"type": "string", "description": "What to draw, and the style in words."},
+        "file": {"type": "string", "description": "Where to save it, relative to the workspace, e.g. 'images/castle.png'."},
+        "reference": {"type": "string", "description": "An image in the workspace to start from. Optional."},
+        "strength": {"type": "number", "description": "0.2 keeps the reference almost as it is, 0.9 changes most of it. Default 0.6."},
+        "shape": {"type": "string", "enum": list(SHAPES), "description": "Default square."}},
+        "required": ["prompt", "file"]}}}
+
 # How each tool is treated: "read" runs freely, "write" and "run" need approval.
+# "image" also needs approval: it loads the image model and takes the GPU for a while.
 KIND = {
     "list_files": "read", "read_file": "read", "search_text": "read",
-    "write_file": "write", "edit_file": "write", "run_command": "run",
+    "write_file": "write", "edit_file": "write", "run_command": "run", "make_image": "image",
 }
 
 
@@ -118,6 +136,9 @@ def describe(name: str, args: dict) -> str:
         return f"write {args.get('path', '')} ({len(args.get('content', ''))} characters)"
     if name == "edit_file":
         return f"edit {args.get('path', '')}: replace {len(args.get('old', ''))} characters"
+    if name == "make_image":
+        ref = f" from {args['reference']}" if args.get("reference") else ""
+        return f"make image {args.get('file', '')}{ref}: {args.get('prompt', '')}"
     return f"{name} {args.get('path', args.get('pattern', ''))}".strip()
 
 
@@ -238,16 +259,19 @@ Ask = Callable[[str, str], str]   # (kind, description) -> "once", "session" or 
 def run_agent_turn(server, messages: list[dict], workspace, ask: Ask,
                    emit: Callable[[str], None], permissions: Permissions,
                    cancelled: Callable[[], bool] = lambda: False,
-                   max_steps: int = MAX_STEPS) -> str:
+                   max_steps: int = MAX_STEPS,
+                   image_maker: Callable[[dict, list[Path]], str] | None = None) -> str:
     """Let the model work until it answers in text. `messages` is updated in place.
 
     `emit` receives one line per action and the final text. Returns the final text,
-    or a note if the agent stopped early.
+    or a note if the agent stopped early. `image_maker(args, roots)` makes the picture for
+    the make_image tool; without it that tool is not offered.
     """
+    tools = TOOLS + [IMAGE_TOOL] if image_maker is not None else TOOLS
     for _ in range(max_steps):
         if cancelled():
             return "(stopped)"
-        message = server.complete(messages, TOOLS)
+        message = server.complete(messages, tools)
         messages.append(_as_history(message))
         calls = message.get("tool_calls") or []
         if not calls:
@@ -261,14 +285,15 @@ def run_agent_turn(server, messages: list[dict], workspace, ask: Ask,
                 args = json.loads(fn.get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
-            result = _run_one(name, args, _roots(workspace), ask, emit, permissions)
+            result = _run_one(name, args, _roots(workspace), ask, emit, permissions, image_maker)
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
     emit(f"Stopped after {max_steps} steps. Ask me to continue if it's not finished.")
     return "(stopped after the step limit)"
 
 
-def _run_one(name: str, args: dict, roots: list[Path], ask: Ask, emit, permissions: Permissions) -> str:
-    if name not in KIND:
+def _run_one(name: str, args: dict, roots: list[Path], ask: Ask, emit, permissions: Permissions,
+             image_maker=None) -> str:
+    if name not in KIND or (name == "make_image" and image_maker is None):
         return f"error: unknown tool {name}"
     kind = KIND[name]
     summary = describe(name, args)
@@ -292,7 +317,7 @@ def _run_one(name: str, args: dict, roots: list[Path], ask: Ask, emit, permissio
         except (ToolError, OSError, UnicodeDecodeError):
             target = None
     try:
-        result = execute(name, args, roots)
+        result = image_maker(args, roots) if name == "make_image" else execute(name, args, roots)
     except ToolError as e:
         emit(f"Failed: {summary}: {e}")
         return f"error: {e}"

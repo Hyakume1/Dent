@@ -36,6 +36,7 @@ class Settings:
     ram_copy_gbps: float | None = None   # memory copy speed measured on this machine
     ram_copy_for: str | None = None      # Hardware.fingerprint the measurement belongs to
     llama_bench_path: str | None = None  # where llama-bench is, if it is not on PATH
+    sd_cli_path: str | None = None       # where stable-diffusion.cpp's sd-cli is, if it is not on PATH
     # Measured tokens/s: {Hardware.fingerprint: {catalog model key: tokens/s}}
     speed_tests: dict[str, dict[str, float]] = field(default_factory=dict)
 
