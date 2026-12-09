@@ -25,7 +25,8 @@ SYSTEM_PROMPT = (
     "You are an agent working in the folder {workspace}. Use the tools to look at and change "
     "files, and to run commands. Read a file before you change it. Make small, exact edits. "
     "Some actions need the user's approval; if one is refused, say so and carry on without it. "
-    "When the task is done, reply with a short summary of what you did."
+    "Use relative paths such as 'notes.txt', never absolute paths. When the task is done, stop calling "
+    "tools and reply with a short summary of what you did."
 )
 
 TOOLS = [
@@ -84,7 +85,7 @@ def inside(workspace: Path, relative: str) -> Path:
     root = workspace.resolve()
     target = (root / (relative or ".")).resolve()
     if target != root and root not in target.parents:
-        raise ToolError(f"{relative} is outside the workspace folder.")
+        raise ToolError(f"{relative} is outside the workspace folder. Use a path relative to it, such as 'notes.txt'.")
     return target
 
 

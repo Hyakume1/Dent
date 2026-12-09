@@ -34,7 +34,7 @@ def test_paths_must_stay_inside_the_workspace(tmp_path):
     assert inside(ws, ".") == ws.resolve()
     with pytest.raises(ToolError):
         inside(ws, "../secret.txt")
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match="relative"):
         inside(ws, str(tmp_path / "elsewhere"))
 
 
