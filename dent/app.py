@@ -377,7 +377,8 @@ class DownloadScreen(DentScreen):
 
     def _render(self) -> None:
         table = self.query_one("#plan", DataTable)
-        table.clear()
+        if table.row_count:
+            table.clear()
         for p in self.planned:
             table.add_row(p.label, f"{p.file.size_bytes / 2**30:.2f} GiB", "ready" if p.present else "to download")
         missing = [p for p in self.planned if not p.present]
