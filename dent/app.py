@@ -46,7 +46,7 @@ def active_profile(s: Settings) -> Profile | None:
     if not (s.base_model or s.higher_model or s.image_model):
         return None
     titles = {p.key: p.title for p in PRESETS}
-    title = "Custom build" if s.profile == CUSTOM else titles.get(s.profile, "Recommended for this computer")
+    title = "Custom build" if s.profile == CUSTOM else titles.get(s.profile, "Recommended")
     return Profile(s.profile, title, s.base_model, s.higher_model, s.image_model, "")
 
 

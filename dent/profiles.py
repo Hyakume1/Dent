@@ -38,7 +38,7 @@ def recommended_profile(hw: Hardware) -> Profile:
     rec = recommend(hw)
     return Profile(
         key=RECOMMENDED,
-        title="Recommended for this computer",
+        title="Recommended",
         base=rec.base.key if rec.base else None,
         higher=rec.higher.key if rec.higher else None,
         image=rec.image.key if rec.image else None,
