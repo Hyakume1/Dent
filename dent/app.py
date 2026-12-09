@@ -70,7 +70,10 @@ def active_profile(s: Settings) -> Profile | None:
 
 def _bench_summary(s: Settings, hw: Hardware) -> str:
     binary = find_llama_bench(s.llama_bench_path)
-    lines = [f"llama-bench: {binary}" if binary else "llama-bench: not found (speeds are estimates)"]
+    lines = [
+        f"llama-bench: {binary}" if binary
+        else "llama-bench: NOT FOUND. Speeds are estimates. Install it with scripts/install-llama-cpp.sh"
+    ]
     measured = {k: v for k, v in hw.speed_tests.items()}
     for key, value in measured.items():
         lines.append(f"  measured {key}: {value:.1f} tok/s")

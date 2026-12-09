@@ -23,6 +23,24 @@ Chat and image generation are not wired up yet. This is the menu and the downloa
 
 The suggestion uses the GPU memory and system RAM it finds. Models that need more than that are skipped or marked "will not run here". Image generation needs a GPU with at least 6 GiB; on CPU-only machines it is skipped.
 
+## Requirements
+
+- **Python 3.11 or newer.**
+- **llama.cpp's `llama-bench`.** Dent uses it to time models on your machine. Without it, Dent still works but every speed is an estimate. Install it with:
+
+  ```sh
+  scripts/install-llama-cpp.sh
+  ```
+
+  This needs `git`, `cmake` and a C++ compiler. If the CUDA toolkit (`nvcc`) is installed, the build uses NVIDIA GPU support. Dent looks for the binary on your PATH, in `~/llama.cpp/build*/bin`, or at the path you set on the Hardware screen.
+- Optional: an NVIDIA driver (`nvidia-smi`) for GPU detection. AMD and Apple Silicon are detected too.
+
+Check everything at any time with:
+
+```sh
+dent --check
+```
+
 ## Install and run
 
 Requires Python 3.11 or newer.
@@ -34,7 +52,7 @@ pip install -e .
 dent
 ```
 
-Or run it without installing: `python -m dent`.
+Or run it without installing: `python -m dent`. Run `dent --check` first if anything seems off.
 
 ## Where things are stored
 
