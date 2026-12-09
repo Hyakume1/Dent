@@ -22,9 +22,6 @@ GPU_OVERHEAD_GIB = 1.5   # the same allowance as recommend.py: KV cache and buff
 RAM_GBPS = 35.0          # measured system RAM read speed on the owner's machine (GB/s)
 GPU_GBPS = {"nvidia": 450.0, "amd": 400.0, "apple": 250.0}
 GPU_GBPS_DEFAULT = 300.0
-# Mixture-of-experts models read fewer bytes per token than their size, but in practice
-# the expert cache hits less often. Calibrated so the 35B-A3B lands near the measured 47 tokens/s.
-MOE_CACHE_FACTOR = 1.3
 
 
 def _gpu_gbps(hw: Hardware) -> float:
@@ -50,8 +47,6 @@ def estimate_tokens_per_second(model: ChatModel, hw: Hardware) -> float:
     gpu_share = 1.0 - ram_share
 
     bytes_per_token = size_gib * model.active_fraction
-    if model.active_fraction < 1.0:
-        bytes_per_token *= MOE_CACHE_FACTOR
 
     seconds = bytes_per_token * (ram_share / RAM_GBPS + gpu_share / _gpu_gbps(hw))
     return 1.0 / seconds if seconds > 0 else float("inf")

@@ -30,8 +30,9 @@ class ChatModel:
     # Rough capability score on a 1-10 scale, used to pick the smarter of two models.
     # It is a judgement from published results and from what the owner has run, not a benchmark.
     strength: float
-    # Share of the weights read for each token. 1.0 for dense models; for a mixture-of-experts
-    # model only the active experts are read (about 3 billion of 35 billion for Qwen3.6-35B-A3B).
+    # Share of the weights read for each token. 1.0 for dense models. For a mixture-of-experts
+    # model only the active experts are read: 3 of 35 billion for Qwen3.6-35B-A3B. The 0.06 used
+    # there is tuned so the estimate matches the measured ~47 tokens/s on the owner's machine.
     active_fraction: float = 1.0
 
     @property
