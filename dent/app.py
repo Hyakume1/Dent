@@ -1194,7 +1194,6 @@ class ChatScreen(DentScreen):
         return f"Saved {file}."
 
     def agent_reply(self, widget: Static) -> None:
-        server = self.app.chat_server
         workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
         if not workspace.is_dir():
             self.app.call_from_thread(self._finish_agent, widget, f"The folder {workspace} does not exist.")
