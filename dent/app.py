@@ -636,6 +636,37 @@ class ApprovalScreen(ModalScreen[str]):
         self.dismiss("deny")
 
 
+class PlanScreen(ModalScreen[tuple]):
+    """The strong model's plan, with the choices Vega offers: implement, keep, revise, or stop."""
+
+    BINDINGS = [("escape", "stop", "Stop")]
+
+    def __init__(self, plan: str, fast: str, strong: str) -> None:
+        super().__init__()
+        self.plan = plan
+        self.fast = fast
+        self.strong = strong
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="plan-panel"):
+            yield Static(f"Plan from {self.strong}", classes="title")
+            yield VerticalScroll(Static(escape(self.plan), id="plan-text"), id="plan-scroll")
+            yield Input(placeholder="Changes to ask for (only for Revise)", id="changes")
+            with Horizontal(classes="buttons"):
+                yield Button(f"Implement with {self.fast}", variant="primary", id="implement")
+                yield Button(f"Keep {self.strong} to implement", id="keep")
+                yield Button("Revise", id="revise")
+                yield Button("Stop here", variant="error", id="stop")
+
+    @on(Button.Pressed)
+    def answered(self, event: Button.Pressed) -> None:
+        changes = self.query_one("#changes", Input).value.strip()
+        self.dismiss((event.button.id, changes))
+
+    def action_stop(self) -> None:
+        self.dismiss(("stop", ""))
+
+
 class ConfirmScreen(ModalScreen[bool]):
     BINDINGS = [("escape", "no", "No")]
 
@@ -974,26 +1005,28 @@ class ChatScreen(DentScreen):
 
     @work(thread=True, exclusive=True, group="chat-compact")
     def compact_history(self) -> None:
-        server = self.app.chat_server
+        try:
+            self._compact_now(self.app.chat_server)
+            self.app.call_from_thread(self._note, "Compacted. The model now works from this summary:\n"
+                                      + self.history[1]["content"].split("\n", 1)[-1])
+        except ChatError as e:
+            self.app.call_from_thread(self._note, f"Could not compact: {e}")
+        self.app.call_from_thread(self._save_chat)
+        self.app.call_from_thread(self._set_busy, False)
+
+    def _compact_now(self, server) -> None:
+        """Replace the conversation with a summary written by `server`. Raises ChatError."""
         system = [m for m in self.history[:1] if m.get("role") == "system"]
         turns = [m for m in self.history if m["role"] in ("user", "assistant") and m.get("content")]
         transcript = "\n".join(f"{m['role']}: {m['content']}" for m in turns)[-6000:]
         ask = [{"role": "user", "content":
                 "Summarize this conversation in under 200 words. Keep facts, names, file paths, "
                 "decisions and open tasks.\n\n" + transcript}]
-        try:
-            summary = (server.complete(ask).get("content") or "").strip() or "(no summary)"
-        except ChatError as e:
-            self.app.call_from_thread(self._note, f"Could not compact: {e}")
-            self.app.call_from_thread(self._set_busy, False)
-            return
+        summary = (server.complete(ask).get("content") or "").strip() or "(no summary)"
         self.history = system + [
             {"role": "user", "content": "Summary of our earlier conversation:\n" + summary},
             {"role": "assistant", "content": "Understood. I have the summary and will continue from it."},
         ]
-        self.app.call_from_thread(self._save_chat)
-        self.app.call_from_thread(self._note, f"Compacted. The model now works from this summary:\n{summary}")
-        self.app.call_from_thread(self._set_busy, False)
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -1112,8 +1145,8 @@ class ChatScreen(DentScreen):
 
     def cmd_overclock(self, arg: str) -> None:
         if not arg:
-            self._note("Use /overclock <task>, or type the task and press Overclock. The higher model does the "
-                       "task, then the previous model is loaded back.")
+            self._note("Use /overclock <task>, or type the task and press Overclock. The higher model plans it "
+                       "(read only), you approve the plan, then the base model carries it out.")
             return
         if not self.app.settings.higher_model:
             self._note("Overclock needs a higher model. Set one in Custom build.")
@@ -1128,7 +1161,7 @@ class ChatScreen(DentScreen):
         self.query_one("#prompt", Input).disabled = True
         self.query_one("#stop", Button).disabled = False
         self.add_message("You", f"/overclock {arg}")
-        reply = self.add_message("Model", "Overclock: the higher model is working on the task...")
+        reply = self.add_message("Model", "Overclock: starting...")
         self.overclock_reply(arg, reply)
 
     def _use_model(self, which: str) -> None:
@@ -1148,7 +1181,8 @@ class ChatScreen(DentScreen):
 
     @work(thread=True, exclusive=True, group="chat-overclock")
     def overclock_reply(self, task: str, widget: Static) -> None:
-        """Unload the current model, let the strongest one do the whole task, then load the previous one back."""
+        """Vega's order: compact on the fast model, the strong model plans read-only, you approve,
+        then the fast model implements and stays loaded."""
         note = lambda line: self.app.call_from_thread(self._note, line)  # noqa: E731
         workspace = Path(self.query_one("#workspace", Input).value.strip() or ".").expanduser()
         if not workspace.is_dir():
@@ -1157,28 +1191,73 @@ class ChatScreen(DentScreen):
         roots = [workspace.resolve()] + [d for d in self.extra_dirs if d != workspace.resolve()]
         if not self.history or self.history[0].get("role") != "system":
             self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
-        previous = self.which
+        fast = self.which
         final = ""
-        status = "Overclock did not finish. Press Load model to bring the model back."
+        status = f"Back on the {fast} model: {display_name(self.ref())} is ready."
         try:
-            note(f"Overclock: unloading the {previous} model and loading the higher model for this task.")
+            # 0. a long conversation is summarized on the fast model first: the strong model is slow to write
+            if self.app.chat_server is not None and sum(len(m.get("content") or "") for m in self.history) > 8000:
+                note("Compacting the conversation on the fast model first...")
+                self._compact_now(self.app.chat_server)
+            # 1. the strong model plans, read only
+            note(f"Overclock: {display_name(self.app.settings.higher_model)} works out a plan. "
+                 "It is slow, so it is kept short.")
             self._load_blocking("higher")
-            self.history.append({"role": "user", "content":
-                "Do this task yourself, using the tools. Read what you need before you change anything. "
-                "When it is done, reply with a short summary.\nTask: " + task})
-            final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
-                                   self.permissions, cancelled=self._stop_reply.is_set)
-            if self._stop_reply.is_set():
+            request = OC_BRIEF + "Work out the cause and a plan for this task: " + task
+            choice = "revise"
+            while choice == "revise":
+                self.history.append({"role": "user", "content": request})
+                self.permissions.plan_mode = True
+                try:
+                    plan = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
+                                          self.permissions, cancelled=self._stop_reply.is_set)
+                finally:
+                    self.permissions.plan_mode = False
+                if self._stop_reply.is_set():
+                    choice = "stop"
+                    break
+                note("Plan:\n" + plan)
+                choice, changes = self._ask_plan(plan, fast)
+                if choice == "revise":
+                    request = "Revise the plan with these changes, same format: " + changes
+            if choice == "stop":
                 final = "(stopped)"
-            note(f"Overclock finished. Unloading the higher model and loading the {previous} model back.")
-            self._load_blocking(previous)
-            status = f"Back on the {previous} model: {display_name(self.ref())} is ready."
-            note(f"Back on the {previous} model.")
+                status = f"Stopped after the plan. Still on the {self.which} model. Use /model {fast} to go back."
+            else:
+                # 2. the fast model implements (or the strong one, if you chose to keep it)
+                if choice == "implement":
+                    note(f"Plan approved. Switching to the {fast} model to implement it.")
+                    self._load_blocking(fast)
+                    status = f"Implemented on the {fast} model: {display_name(self.ref())} is ready."
+                else:
+                    note("Plan approved. Implementing it on the higher model.")
+                self.history.append({"role": "user", "content":
+                    "The plan is approved. Implement it now, step by step, using the tools. Verify the "
+                    "result before you say it works.\nTask: " + task})
+                final = run_agent_turn(self.app.chat_server, self.history, roots, self._ask, note,
+                                       self.permissions, cancelled=self._stop_reply.is_set)
+                note("Overclock finished.")
         except ChatError as e:
             final = f"Error: {e}"
+            status = "The model is not loaded after Overclock. Press Load model to bring it back."
         self.app.call_from_thread(self._finish_agent, widget, final)
-        ready = status.startswith("Back on")
-        self.app.call_from_thread(self._set_ready, ready, status)
+        self.app.call_from_thread(self._set_ready, status.startswith(("Implemented", "Back")), status)
+
+    def _ask_plan(self, plan: str, fast: str) -> tuple[str, str]:
+        """Called from the worker: shows the plan and waits for implement, revise, or stop."""
+        answer = {"result": None}
+        done = threading.Event()
+
+        def got(result):
+            answer["result"] = result or ("stop", "")
+            done.set()
+
+        self.app.call_from_thread(self.app.push_screen,
+                                  PlanScreen(plan, fast, display_name(self.app.settings.higher_model)), got)
+        while not done.wait(0.3):
+            if self._closed:
+                return ("stop", "")
+        return answer["result"]
 
     def _finish_agent(self, widget: Static, final: str) -> None:
         if not self._closed:
@@ -1343,6 +1422,8 @@ class ChatScreen(DentScreen):
     @on(Button.Pressed, "#stop")
     def stop_reply(self) -> None:
         self._stop_reply.set()
+        if isinstance(self.app.screen, PlanScreen):
+            self.app.screen.dismiss(("stop", ""))
 
     @on(Button.Pressed, "#reset")
     def new_chat(self) -> None:
