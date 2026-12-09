@@ -107,7 +107,7 @@ def resolve(hw) -> Bandwidth:
     else:
         found = gpu_lookup(hw.gpu.name)
         if found:
-            gpu_gbps, gpu_source, gpu_name = found[0], "table", found[1]
+            gpu_gbps, gpu_source, gpu_name = found[0], "table", hw.gpu.name
         else:
             gpu_gbps, gpu_source, gpu_name = GPU_DEFAULT_GBPS, "guess", hw.gpu.name
 
