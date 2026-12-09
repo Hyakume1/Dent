@@ -57,7 +57,8 @@ from rich.markup import escape
 from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
-from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn
+from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn, undo_last
+from datetime import datetime
 from .help import as_text
 
 NONE = "none"
@@ -656,6 +657,7 @@ class ChatScreen(DentScreen):
         self._stop_reply = threading.Event()
         self._closed = False
         self.permissions = Permissions()
+        self.extra_dirs: list[Path] = []     # folders added with /add-dir, after the main one
 
     def ref(self) -> str | None:
         s = self.app.settings
@@ -746,10 +748,190 @@ class ChatScreen(DentScreen):
     @on(Input.Submitted, "#prompt")
     def send(self, event: Input.Submitted) -> None:
         text = event.value.strip()
-        if not text or self.busy or self.app.chat_server is None:
+        if not text:
+            return
+        if text.startswith("/"):
+            event.input.value = ""
+            self.run_typed_command(text)
+            return
+        if self.busy or self.app.chat_server is None:
             return
         event.input.value = ""
         self._submit(text)
+
+    # ---- typed commands: /help, /status, ... (listed in the Commands guide) ----
+
+    def run_typed_command(self, line: str) -> None:
+        name, _, arg = line[1:].strip().partition(" ")
+        arg = arg.strip()
+        handler = TYPED_COMMANDS.get(name)
+        if handler is None:
+            self._note(f"Unknown command /{name}. Type /help to see them all.")
+            return
+        if self.busy and name not in ALWAYS_ALLOWED:
+            self._note(f"Wait for the reply to finish, or press Stop, then /{name}.")
+            return
+        handler(self, arg)
+
+    def cmd_help(self, arg: str) -> None:
+        self.app.push_screen(CommandsScreen())
+
+    def cmd_clear(self, arg: str) -> None:
+        self.new_chat()
+        self._note("Started a new chat. The agent's folder and approvals are unchanged.")
+
+    def cmd_retry(self, arg: str) -> None:
+        self.redo()
+
+    def cmd_model(self, arg: str) -> None:
+        wanted = arg or ("higher" if self.which == "base" else "base")
+        if wanted not in ("base", "higher"):
+            self._note("Use /model base or /model higher.")
+            return
+        if wanted == self.which:
+            self._note(f"Already using the {self.which} model.")
+            return
+        if wanted == "higher" and not self.app.settings.higher_model:
+            self._note("This configuration has no higher model. Set one in Custom build.")
+            return
+        self.switch_model()
+
+    def cmd_status(self, arg: str) -> None:
+        from .refs import location_of, kind_of
+        from .chat import CONTEXT_TOKENS
+        s = self.app.settings
+        ref = self.ref()
+        hw = current_hardware(s)
+        measured = None
+        if kind_of(ref) == "catalog":
+            measured = s.speed_tests.get(hw.fingerprint, {}).get(location_of(ref))
+        chars = sum(len(m.get("content") or "") for m in self.history)
+        lines = [
+            f"Model: {display_name(ref)} ({self.which}). Loaded: {'yes' if self.app.chat_server else 'no'}.",
+            f"Speed: {f'{measured:.1f} tok/s measured' if measured else 'not measured on this machine'}.",
+            f"Conversation: {len(self.history)} messages, about {chars // 4} of {CONTEXT_TOKENS} tokens.",
+            f"Agent: {'on' if self.query_one('#agent-on', Checkbox).value else 'off'}. "
+            f"Folder: {self.query_one('#workspace', Input).value or '.'}"
+            + (f". Also: {', '.join(str(d) for d in self.extra_dirs)}" if self.extra_dirs else "") + ".",
+            f"Plan mode: {'on (read only)' if self.permissions.plan_mode else 'off'}. "
+            f"Allowed for this session: {', '.join(sorted(self.permissions.allowed_for_session)) or 'nothing extra'}.",
+            f"Changes that /undo can revert: {len(self.permissions.changes)}.",
+        ]
+        self._note("\n".join(lines))
+
+    def cmd_export(self, arg: str) -> None:
+        if not self.history:
+            self._note("Nothing to export yet.")
+            return
+        target = Path(arg).expanduser() if arg else (
+            Path.home() / "dent-chats" / f"chat-{datetime.now():%Y%m%d-%H%M%S}.md")
+        lines = ["# Dent chat", ""]
+        for m in self.history:
+            if m["role"] in ("user", "assistant") and m.get("content"):
+                who = "You" if m["role"] == "user" else "Model"
+                lines += [f"## {who}", "", m["content"].strip(), ""]
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("\n".join(lines), encoding="utf-8")
+        except OSError as e:
+            self._note(f"Could not save: {e}")
+            return
+        self._note(f"Saved the conversation to {target}")
+
+    def cmd_copy(self, arg: str) -> None:
+        last = next((m["content"] for m in reversed(self.history)
+                     if m["role"] == "assistant" and m.get("content")), None)
+        if last is None:
+            self._note("No reply to copy yet.")
+            return
+        self.app.copy_to_clipboard(last)
+        self._note("Copied the last reply to the clipboard.")
+
+    def cmd_compact(self, arg: str) -> None:
+        if not self.history:
+            self._note("Nothing to compact yet.")
+            return
+        self._set_busy(True)
+        self._note("Compacting the conversation...")
+        self.compact_history()
+
+    @work(thread=True, exclusive=True, group="chat-compact")
+    def compact_history(self) -> None:
+        server = self.app.chat_server
+        system = [m for m in self.history[:1] if m.get("role") == "system"]
+        turns = [m for m in self.history if m["role"] in ("user", "assistant") and m.get("content")]
+        transcript = "\n".join(f"{m['role']}: {m['content']}" for m in turns)[-6000:]
+        ask = [{"role": "user", "content":
+                "Summarize this conversation in under 200 words. Keep facts, names, file paths, "
+                "decisions and open tasks.\n\n" + transcript}]
+        try:
+            summary = (server.complete(ask).get("content") or "").strip() or "(no summary)"
+        except ChatError as e:
+            self.app.call_from_thread(self._note, f"Could not compact: {e}")
+            self.app.call_from_thread(self._set_busy, False)
+            return
+        self.history = system + [
+            {"role": "user", "content": "Summary of our earlier conversation:\n" + summary},
+            {"role": "assistant", "content": "Understood. I have the summary and will continue from it."},
+        ]
+        self.app.call_from_thread(self._note, f"Compacted. The model now works from this summary:\n{summary}")
+        self.app.call_from_thread(self._set_busy, False)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        self.query_one("#stop", Button).disabled = not busy
+        prompt = self.query_one("#prompt", Input)
+        prompt.disabled = busy
+        if not busy:
+            prompt.focus()
+
+    def cmd_undo(self, arg: str) -> None:
+        self._note(undo_last(self.permissions))
+
+    def cmd_plan(self, arg: str) -> None:
+        if arg in ("on", "off", ""):
+            self.permissions.plan_mode = (arg == "on") if arg else not self.permissions.plan_mode
+        else:
+            self._note("Use /plan on, /plan off, or /plan to switch.")
+            return
+        if self.permissions.plan_mode:
+            self._note("Plan mode on: the agent can read files but will not change or run anything. "
+                       "Turn it off with /plan off.")
+        else:
+            self._note("Plan mode off: the agent can change files and run commands, with your approval.")
+
+    def cmd_permissions(self, arg: str) -> None:
+        if arg == "reset":
+            self.permissions.reset()
+            self._note("Cleared the session approvals. The agent will ask again.")
+            return
+        allowed = ", ".join(sorted(self.permissions.allowed_for_session)) or "nothing"
+        self._note(f"Allowed for this session: {allowed}. Plan mode: "
+                   f"{'on' if self.permissions.plan_mode else 'off'}. Reset with /permissions reset.")
+
+    def cmd_add_dir(self, arg: str) -> None:
+        if not arg:
+            self._note("Use /add-dir <folder>. The agent can then work in it too.")
+            return
+        folder = Path(arg).expanduser().resolve()
+        if not folder.is_dir():
+            self._note(f"{arg} is not a folder.")
+            return
+        if folder not in self.extra_dirs:
+            self.extra_dirs.append(folder)
+        self._note(f"The agent can now also work in {folder}.")
+
+    def cmd_doctor(self, arg: str) -> None:
+        from .doctor import run_checks
+        results = run_checks()
+        missing = [f"{name}: {detail}" for name, ok, required, detail in results if not ok]
+        if not missing:
+            self._note("Everything Dent needs is in place.")
+        else:
+            self._note("Missing:\n" + "\n".join(missing))
+
+    def cmd_config(self, arg: str) -> None:
+        self.app.push_screen(HardwareScreen())
 
     def _submit(self, text: str) -> None:
         self.busy = True
@@ -795,11 +977,12 @@ class ChatScreen(DentScreen):
         if not workspace.is_dir():
             self.app.call_from_thread(self._finish_agent, widget, f"The folder {workspace} does not exist.")
             return
+        roots = [workspace.resolve()] + [d for d in self.extra_dirs if d != workspace.resolve()]
         if not self.history or self.history[0].get("role") != "system":
-            self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=workspace.resolve())})
+            self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
         try:
             final = run_agent_turn(
-                server, self.history, workspace, self._ask,
+                server, self.history, roots, self._ask,
                 lambda line: self.app.call_from_thread(self._note, line),
                 self.permissions, cancelled=self._stop_reply.is_set,
             )
@@ -902,6 +1085,17 @@ class ChatScreen(DentScreen):
             self._set_ready(False, "Model unloaded. Press Load model to bring it back.")
         else:
             self.start_model()
+
+
+# Typed commands: name -> handler. ALWAYS_ALLOWED can run while a reply is still being written.
+TYPED_COMMANDS = {
+    "help": ChatScreen.cmd_help, "clear": ChatScreen.cmd_clear, "retry": ChatScreen.cmd_retry,
+    "model": ChatScreen.cmd_model, "status": ChatScreen.cmd_status, "export": ChatScreen.cmd_export,
+    "copy": ChatScreen.cmd_copy, "compact": ChatScreen.cmd_compact, "undo": ChatScreen.cmd_undo,
+    "plan": ChatScreen.cmd_plan, "permissions": ChatScreen.cmd_permissions,
+    "add-dir": ChatScreen.cmd_add_dir, "doctor": ChatScreen.cmd_doctor, "config": ChatScreen.cmd_config,
+}
+ALWAYS_ALLOWED = {"help", "status", "copy", "permissions", "plan", "doctor", "config", "export", "add-dir"}
 
 
 class DentApp(App):
