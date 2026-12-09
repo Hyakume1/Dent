@@ -17,9 +17,10 @@ Chat and image generation are not wired up yet. This is the menu and the downloa
 
 | Role | Choices |
 | --- | --- |
-| Base chat | Qwen3.5 0.8B, 2B, 4B, 9B (Q4_K_M and 9B Q6_K) |
-| Higher chat | Qwen3.6 27B (dense), Qwen3.6 35B-A3B (mixture-of-experts) |
+| Chat models | 21 models from Qwen 3.5, 3.6 and 3.8, Gemma 3 and 4, Llama 3.2, 3.1 and 3.3 (70B), Mistral Small 3.2, Phi-4 mini and 14B, and DeepSeek R1 Distill 32B. From 0.8B for a small laptop up to 70B for a workstation. |
 | Image | Z-Image-Turbo Q4_K_S (6 GiB+ GPU) or Q5_K_S (10 GiB+ GPU), with its text encoder and VAE |
+
+Choose for me (in Custom build) reads this computer's CPU, RAM, GPU and measured speeds. It picks a fast base model and a stronger, slower higher model that the computer can run.
 
 The suggestion uses the GPU memory and system RAM it finds. Models that need more than that are skipped or marked "will not run here". Image generation needs a GPU with at least 6 GiB; on CPU-only machines it is skipped.
 
