@@ -5,6 +5,11 @@ Fit levels for a chat model:
   split  part of the model waits in system RAM              (slower)
   cpu    no usable GPU; the model runs from system RAM      (slowest)
   no     it will not fit in the memory this machine has
+
+Choosing the pair:
+  base    the most capable model that still runs at BASE_MIN_TOKENS or faster: the everyday model.
+  higher  a clearly more capable model (at least HIGHER_MARGIN stronger than base) that still
+          runs at HIGHER_MIN_TOKENS or faster: slower, but the one to use when quality matters.
 """
 
 from __future__ import annotations
@@ -13,12 +18,17 @@ from dataclasses import dataclass
 
 from .catalog import CHAT_MODELS, IMAGE_MODELS, ChatModel, ImageModel
 from .hardware import Hardware
+from .speed import estimate_tokens_per_second
 
 GIB = 2**30
 GPU_OVERHEAD_GIB = 1.5   # KV cache and buffers on top of the weights
 SPLIT_OVERHEAD_GIB = 4.0 # the same, when some layers are in RAM
 CPU_OVERHEAD_GIB = 1.0
 RAM_USABLE = 0.6         # share of system RAM we let a model take (the rest is for the OS and apps)
+
+BASE_MIN_TOKENS = 15.0   # "decently fast"
+HIGHER_MIN_TOKENS = 3.0  # slow, but still usable for a question you wait on
+HIGHER_MARGIN = 0.5      # the higher model must be this much stronger than the base one
 
 
 @dataclass(frozen=True)
@@ -53,7 +63,10 @@ def image_fit(model: ImageModel, hw: Hardware) -> ChatFit:
     )
 
 
-_RANK = {"gpu": 3, "split": 2, "cpu": 1, "no": 0}
+@dataclass(frozen=True)
+class Candidate:
+    model: ChatModel
+    tokens_per_second: float
 
 
 @dataclass(frozen=True)
@@ -61,39 +74,79 @@ class Recommendation:
     base: ChatModel | None
     higher: ChatModel | None
     image: ImageModel | None
+    base_tokens_per_second: float | None
+    higher_tokens_per_second: float | None
     notes: tuple[str, ...]
 
 
-def _largest(fits: list[tuple], minimum_rank: int):
-    """The biggest model whose fit is at least `minimum_rank`. Ties on size go to the faster fit."""
-    usable = [(m, f) for m, f in fits if _RANK[f.level] >= minimum_rank]
-    if not usable:
+def usable_chat_models(hw: Hardware) -> list[Candidate]:
+    return [
+        Candidate(m, estimate_tokens_per_second(m, hw))
+        for m in CHAT_MODELS
+        if chat_fit(m, hw).usable
+    ]
+
+
+def _pick_base(usable: list[Candidate]) -> tuple[Candidate | None, str | None]:
+    fast = [c for c in usable if c.tokens_per_second >= BASE_MIN_TOKENS]
+    if fast:
+        best = max(fast, key=lambda c: (c.model.strength, c.tokens_per_second))
+        return best, None
+    if usable:
+        fastest = max(usable, key=lambda c: c.tokens_per_second)
+        return fastest, (
+            f"No model reaches {BASE_MIN_TOKENS:.0f} tokens/s here, so the base is the fastest one that fits."
+        )
+    return None, "Not even the smallest chat model fits this machine. Check the RAM figure in Settings."
+
+
+def _pick_higher(usable: list[Candidate], base: Candidate | None) -> Candidate | None:
+    if base is None:
         return None
-    return max(usable, key=lambda mf: (mf[0].size_bytes, _RANK[mf[1].level]))[0]
+    options = [
+        c for c in usable
+        if c.model.key != base.model.key
+        and c.model.strength >= base.model.strength + HIGHER_MARGIN
+        and c.tokens_per_second >= HIGHER_MIN_TOKENS
+    ]
+    if not options:
+        return None
+    return max(options, key=lambda c: (c.model.strength, c.model.size_bytes))
 
 
 def recommend(hw: Hardware) -> Recommendation:
     notes: list[str] = []
+    usable = usable_chat_models(hw)
 
-    base_fits = [(m, chat_fit(m, hw)) for m in CHAT_MODELS if m.tier == "base"]
-    # Base: prefer the biggest model that fits fully on the GPU; otherwise the biggest that runs at all.
-    base = _largest(base_fits, _RANK["gpu"]) or _largest(base_fits, _RANK["cpu"])
-    if base is None:
-        notes.append("Not even the smallest chat model fits this machine. Check the RAM figure in Settings.")
+    base, base_note = _pick_base(usable)
+    if base_note:
+        notes.append(base_note)
 
-    higher_fits = [(m, chat_fit(m, hw)) for m in CHAT_MODELS if m.tier == "higher"]
-    # Higher: the biggest usable model, but never smaller than the base pick.
-    higher = _largest(higher_fits, _RANK["split"] if hw.gpu else _RANK["cpu"])
-    if higher is not None and base is not None and higher.size_bytes <= base.size_bytes:
-        higher = None
+    higher = _pick_higher(usable, base)
     if higher is None:
-        notes.append("No larger chat model is practical here; a second, bigger model is skipped.")
-    elif hw.gpu is None or chat_fit(higher, hw).level == "split":
-        notes.append(f"{higher.name} runs partly from system RAM here, so it will be slower than the base model.")
+        notes.append(
+            "No clearly stronger model runs at a usable speed here, so no higher model is suggested."
+        )
+    else:
+        notes.append(
+            f"{higher.model.name} runs at about {higher.tokens_per_second:.0f} tokens/s here: "
+            "much slower than the base, but a stronger model."
+        )
 
     image_fits = [(m, image_fit(m, hw)) for m in IMAGE_MODELS]
-    image = _largest(image_fits, _RANK["gpu"])
+    image = max(
+        (m for m, f in image_fits if f.usable),
+        key=lambda m: m.size_bytes,
+        default=None,
+    )
     if image is None:
         notes.append("Image generation is skipped: it needs a GPU with at least 6 GiB of memory.")
 
-    return Recommendation(base=base, higher=higher, image=image, notes=tuple(notes))
+    return Recommendation(
+        base=base.model if base else None,
+        higher=higher.model if higher else None,
+        image=image,
+        base_tokens_per_second=base.tokens_per_second if base else None,
+        higher_tokens_per_second=higher.tokens_per_second if higher else None,
+        notes=tuple(notes),
+    )
