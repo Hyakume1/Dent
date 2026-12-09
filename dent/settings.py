@@ -29,10 +29,13 @@ CONFIG_PATH = _config_dir() / "settings.json"
 @dataclass
 class Settings:
     model_dir: str = field(default_factory=lambda: str(_default_model_dir()))
-    base_model: str | None = None      # ChatModel.key
-    higher_model: str | None = None    # ChatModel.key
-    image_model: str | None = None     # ImageModel.key, or None to skip images
-    profile: str = "recommended"       # which configuration the user picked
+    # Saved configurations, each: {"name": str, "base": ref, "higher": ref | None, "image": ref | None}
+    # where a ref is "catalog:<key>" or "path:<location>" (see refs.py).
+    saved_configs: list[dict] = field(default_factory=list)
+    profile: str | None = None         # name of the configuration in use
+    base_model: str | None = None      # refs of the configuration in use
+    higher_model: str | None = None
+    image_model: str | None = None
     gpu_vram_gib: float | None = None  # typed in by the user when detection is wrong or missing
 
     @property
