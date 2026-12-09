@@ -1,5 +1,14 @@
 import asyncio
 
+async def goto(app, pilot, item_id):
+    """Open a main-menu item by its id, so the tests do not depend on the item order."""
+    from textual.widgets import ListView
+    menu = app.screen.query_one("#menu", ListView)
+    menu.index = [c.id for c in menu.children].index(item_id)
+    await pilot.press("enter")
+    await pilot.pause()
+
+
 from dent import settings as settings_mod
 from dent.app import DentApp
 from dent.refs import catalog_ref
@@ -25,19 +34,19 @@ def test_app_starts_and_reaches_every_screen(tmp_path):
             await pilot.pause()
             assert app.screen.query_one("#menu") is not None
 
-            await pilot.press("down", "down", "down", "enter")  # Hardware and settings
+            await goto(app, pilot, "go-hardware")
             await pilot.pause()
             assert type(app.screen).__name__ == "HardwareScreen"
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("up", "up", "enter")  # Configurations (Chat is first)
+            await goto(app, pilot, "go-configs")
             await pilot.pause()
             assert type(app.screen).__name__ == "ConfigurationsScreen"
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("down", "enter")  # Custom build
+            await goto(app, pilot, "go-custom")
             await pilot.pause()
             assert type(app.screen).__name__ == "CustomScreen"
 
@@ -52,7 +61,7 @@ def test_configurations_lists_only_saved_entries(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "enter")  # Configurations (Chat is first)
+            await goto(app, pilot, "go-configs")
             await pilot.pause()
             table = app.screen.query_one("#configs")
             assert table.row_count == 1  # no recommended or preset rows
@@ -73,7 +82,7 @@ def test_empty_configurations_shows_guidance(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "enter")  # Configurations (Chat is first)
+            await goto(app, pilot, "go-configs")
             await pilot.pause()
             hint = str(app.screen.query_one("#hint").render())
             assert "no saved configurations" in hint.lower()
@@ -89,7 +98,7 @@ def test_custom_build_saves_a_named_configuration(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "down", "enter")  # Custom build
+            await goto(app, pilot, "go-custom")
             await pilot.pause()
             app.screen.query_one("#name").value = "Mine"
             await pilot.pause()
@@ -122,7 +131,7 @@ def test_choose_for_me_fills_the_slots_for_this_computer(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("down", "down", "enter")  # Custom build
+            await goto(app, pilot, "go-custom")
             await pilot.pause()
             app.screen.query_one("#choose").press()
             await pilot.pause()
