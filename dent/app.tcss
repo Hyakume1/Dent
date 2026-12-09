@@ -120,7 +120,7 @@ ApprovalScreen {
 CommandsScreen {
     align: center middle;
 }
-#commands {
+#commands-panel {
     width: 90%;
     height: 85%;
     border: round $accent;

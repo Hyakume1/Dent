@@ -631,7 +631,7 @@ class CommandsScreen(ModalScreen[None]):
     BINDINGS = [("escape", "close", "Close")]
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="commands"):
+        with Vertical(id="commands-panel"):
             yield Static("Commands and capabilities", classes="title")
             yield VerticalScroll(Static(as_text(), id="commands-text"), id="commands-scroll")
             with Horizontal(classes="buttons"):
