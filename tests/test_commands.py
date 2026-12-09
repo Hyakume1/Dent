@@ -150,10 +150,11 @@ def test_status_reports_the_model_and_conversation(tmp_path):
 
 def test_commands_are_refused_while_a_reply_runs(tmp_path):
     async def scenario(app, scr, pilot):
+        scr.history = [{"role": "user", "content": "keep me"}]
         scr.busy = True
         scr.run_typed_command("/clear")
         await pilot.pause(0.2)
         assert "Wait for the reply" in notes(scr)[-1]
-        assert scr.history == [] or scr.history
+        assert scr.history == [{"role": "user", "content": "keep me"}]
         scr.busy = False
     run_app(tmp_path, scenario)
