@@ -1,9 +1,10 @@
-"""The Dent terminal app: a main menu, the configurations, and a download screen.
+"""The Dent terminal app: main menu, saved configurations, custom build, downloads.
 
-Flow: the main menu lists the configurations for this computer. Picking one
-(or building a custom one) saves the choice and opens the download screen,
-which fetches whatever is missing. Models are only ever downloaded after the
-user presses Start.
+Flow: Configurations lists the configurations the user saved. Opening one
+makes it the active configuration and goes to the download screen, which
+fetches whatever is missing. Custom build creates or replaces a saved
+configuration; each slot takes a catalog model or a path to a model the user
+already has. Nothing is downloaded until the user presses Start.
 """
 
 from __future__ import annotations
@@ -29,13 +30,26 @@ from textual.widgets import (
 )
 
 from . import download, settings as settings_mod
-from .catalog import CHAT_MODELS, IMAGE_MODELS, chat_model, image_model
 from .hardware import Hardware, detect
-from .profiles import PRESETS, Profile, all_profiles, fit_label, plan_downloads
+from .profiles import Profile, plan_downloads, recommended_defaults
 from .recommend import chat_fit, image_fit
+from .refs import (
+    CHAT_OPTIONS,
+    IMAGE_OPTIONS,
+    PlannedFile,
+    catalog_ref,
+    check_chat_path,
+    check_image_path,
+    display_name,
+    is_ready,
+    kind_of,
+    location_of,
+    path_ref,
+)
+from .catalog import chat_model, image_model
 from .settings import Settings
 
-CUSTOM = "custom"
+NONE = "none"
 
 
 def current_hardware(s: Settings) -> Hardware:
@@ -43,11 +57,13 @@ def current_hardware(s: Settings) -> Hardware:
 
 
 def active_profile(s: Settings) -> Profile | None:
-    if not (s.base_model or s.higher_model or s.image_model):
+    if not s.profile:
         return None
-    titles = {p.key: p.title for p in PRESETS}
-    title = "Custom build" if s.profile == CUSTOM else titles.get(s.profile, "Recommended")
-    return Profile(s.profile, title, s.base_model, s.higher_model, s.image_model, "")
+    return Profile(s.profile, s.base_model, s.higher_model, s.image_model)
+
+
+def _saved(s: Settings, name: str) -> dict | None:
+    return next((c for c in s.saved_configs if c["name"] == name), None)
 
 
 class DentScreen(Screen):
@@ -87,20 +103,14 @@ class HomeScreen(DentScreen):
         self.query_one("#hw-summary", Static).update("\n".join(hw.summary_lines()))
         profile = active_profile(s)
         if profile is None:
-            text = "None yet. Pick a configuration to get started."
+            text = "None yet. Open Configurations, or make one in Custom build."
         else:
-            parts = []
-            for role, key in (("Base", profile.base), ("Higher", profile.higher), ("Image", profile.image)):
-                if key:
-                    name = (
-                        next(m.name for m in CHAT_MODELS if m.key == key)
-                        if role != "Image"
-                        else next(m.name for m in IMAGE_MODELS if m.key == key)
-                    )
-                    parts.append(f"{role:<7} {name}")
-                else:
-                    parts.append(f"{role:<7} none")
-            text = f"{profile.title}\n" + "\n".join(parts)
+            text = (
+                f"{profile.name}\n"
+                f"Base    {display_name(profile.base)}\n"
+                f"Higher  {display_name(profile.higher)}\n"
+                f"Image   {display_name(profile.image, image=True)}"
+            )
         self.query_one("#active-summary", Static).update(text)
 
     @on(ListView.Selected, "#menu")
@@ -119,48 +129,77 @@ class HomeScreen(DentScreen):
 
 
 class ConfigurationsScreen(DentScreen):
-    BINDINGS = [("escape", "app.pop_screen", "Back")]
+    BINDINGS = [
+        ("escape", "app.pop_screen", "Back"),
+        ("x", "delete", "Delete saved configuration"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Label("Pick a configuration. Enter selects it and opens the download screen.", classes="hint")
+        yield Label("", id="hint", classes="hint")
         yield DataTable(id="configs", cursor_type="row")
-        yield Static(id="blurb", classes="hint")
+        yield Label("", id="message", classes="error")
         yield Footer()
 
     def on_mount(self) -> None:
+        self.refresh_table()
+
+    def refresh_table(self) -> None:
         s = self.app.settings
-        hw = current_hardware(s)
-        table = self.query_one(DataTable)
-        table.add_columns("Configuration", "Base", "Higher", "Image", "How it runs here")
-        self.profiles = {p.key: p for p in all_profiles(hw)}
-        for p in self.profiles.values():
+        table = self.query_one("#configs", DataTable)
+        table.clear(columns=True)
+        table.add_columns("Name", "Base", "Higher", "Image", "Ready")
+        if not s.saved_configs:
+            self.query_one("#hint", Label).update(
+                "You have no saved configurations yet. Use Custom build to make one."
+            )
+            table.display = False
+            return
+        table.display = True
+        self.query_one("#hint", Label).update(
+            "Your saved configurations. Enter opens one for download. x removes it from the list (files stay on disk)."
+        )
+        model_dir = s.model_path
+        for c in s.saved_configs:
+            ready = (
+                is_ready(c["base"], image=False, model_dir=model_dir)
+                and is_ready(c.get("higher"), image=False, model_dir=model_dir)
+                and is_ready(c.get("image"), image=True, model_dir=model_dir)
+            )
             table.add_row(
-                p.title,
-                _chat_name(p.base),
-                _chat_name(p.higher),
-                _image_name(p.image),
-                fit_label(p, hw),
-                key=p.key,
+                c["name"],
+                display_name(c["base"]),
+                display_name(c.get("higher")),
+                display_name(c.get("image"), image=True),
+                "yes" if ready else "needs download",
+                key=c["name"],
             )
         table.focus()
-        self._show_blurb(next(iter(self.profiles)))
-
-    def _show_blurb(self, key: str) -> None:
-        self.query_one("#blurb", Static).update(self.profiles[key].blurb)
-
-    @on(DataTable.RowHighlighted, "#configs")
-    def highlighted(self, event: DataTable.RowHighlighted) -> None:
-        self._show_blurb(str(event.row_key.value))
 
     @on(DataTable.RowSelected, "#configs")
     def chosen(self, event: DataTable.RowSelected) -> None:
-        profile = self.profiles[str(event.row_key.value)]
+        entry = _saved(self.app.settings, str(event.row_key.value))
+        if entry is None:
+            return
         s = self.app.settings
-        s.profile = profile.key
-        s.base_model, s.higher_model, s.image_model = profile.base, profile.higher, profile.image
+        s.profile = entry["name"]
+        s.base_model, s.higher_model, s.image_model = entry["base"], entry.get("higher"), entry.get("image")
         self.app.save_settings()
         self.app.push_screen(DownloadScreen())
+
+    def action_delete(self) -> None:
+        table = self.query_one("#configs", DataTable)
+        if not self.app.settings.saved_configs or table.row_count == 0:
+            return
+        row_key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key
+        name = str(row_key.value)
+        s = self.app.settings
+        s.saved_configs = [c for c in s.saved_configs if c["name"] != name]
+        if s.profile == name:
+            s.profile = s.base_model = s.higher_model = s.image_model = None
+        self.app.save_settings()
+        self.query_one("#message", Label).update(f"Removed '{name}' from the list. Its model files were not deleted.")
+        self.refresh_table()
 
 
 class CustomScreen(DentScreen):
@@ -168,36 +207,73 @@ class CustomScreen(DentScreen):
         yield Header()
         s = self.app.settings
         hw = current_hardware(s)
-        base_opts = [(f"{m.name}  ({m.size_bytes / 2**30:.1f} GiB)", m.key) for m in CHAT_MODELS if m.tier == "base"]
-        higher_opts = [(f"{m.name}  ({m.size_bytes / 2**30:.1f} GiB)", m.key) for m in CHAT_MODELS if m.tier == "higher"]
-        image_opts = [(f"{m.name}  ({m.size_bytes / 2**30:.1f} GiB)", m.key) for m in IMAGE_MODELS]
-        image_opts.append(("No image model", "none"))
+        defaults = recommended_defaults(hw)
         yield Label(
-            "Pick one base model, one higher model and one image model. "
-            "Models that will not run on this computer are marked.",
+            "Pick a model for each slot, or type the path to a model you already have. "
+            "A path wins over the list. Options that will not run on this computer are marked.",
             classes="hint",
         )
+        yield Label("Name")
+        yield Input(placeholder="e.g. Everyday", id="name")
         yield Label("Base chat model")
-        yield Select(_mark(base_opts, hw), value=s.base_model or Select.NULL, allow_blank=True, id="base", prompt="Choose a base model")
+        yield Select(_mark(CHAT_OPTIONS, hw, image=False), value=defaults.base or Select.NULL,
+                     allow_blank=True, prompt="Choose a base model", id="base")
+        yield Input(placeholder="or path to a .gguf file you already have", id="base-path")
         yield Label("Higher chat model")
-        yield Select(_mark(higher_opts, hw), value=s.higher_model or Select.NULL, allow_blank=True, id="higher", prompt="Choose a higher model")
+        yield Select(_mark(CHAT_OPTIONS + [("No higher model", NONE)], hw, image=False),
+                     value=defaults.higher or NONE, allow_blank=False, id="higher")
+        yield Input(placeholder="or path to a .gguf file you already have", id="higher-path")
         yield Label("Image model")
-        yield Select(_mark(image_opts, hw), value=s.image_model or "none", allow_blank=False, id="image")
+        yield Select(_mark(IMAGE_OPTIONS + [("No image model", NONE)], hw, image=True),
+                     value=defaults.image or NONE, allow_blank=False, id="image")
+        yield Input(placeholder="or path to a folder with the Z-Image files", id="image-path")
+        yield Label("", id="error", classes="error")
         with Horizontal(classes="buttons"):
-            yield Button("Save and download", variant="primary", id="save")
+            yield Button("Save and continue", variant="primary", id="save")
             yield Button("Back", id="back")
         yield Footer()
 
+    def _slot(self, select_id: str, path_id: str, image: bool) -> tuple[str | None, str | None]:
+        """Returns (ref, error). A typed path wins over the list."""
+        typed = self.query_one(f"#{path_id}", Input).value.strip()
+        if typed:
+            location = str(Path(typed).expanduser())
+            problem = check_image_path(location) if image else check_chat_path(location)
+            if problem:
+                return None, problem
+            return path_ref(location), None
+        value = self.query_one(f"#{select_id}", Select).value
+        if value in (NONE, Select.NULL) or not isinstance(value, str):
+            return None, None
+        return value, None
+
     @on(Button.Pressed, "#save")
     def save(self) -> None:
+        error = self.query_one("#error", Label)
+        name = self.query_one("#name", Input).value.strip()
+        if not name:
+            error.update("Give the configuration a name.")
+            return
+        base, problem = self._slot("base", "base-path", image=False)
+        if problem:
+            error.update(f"Base model: {problem}")
+            return
+        if base is None:
+            error.update("Pick a base model or give a path to one.")
+            return
+        higher, problem = self._slot("higher", "higher-path", image=False)
+        if problem:
+            error.update(f"Higher model: {problem}")
+            return
+        image, problem = self._slot("image", "image-path", image=True)
+        if problem:
+            error.update(f"Image model: {problem}")
+            return
+
         s = self.app.settings
-        base = self.query_one("#base", Select).value
-        higher = self.query_one("#higher", Select).value
-        image = self.query_one("#image", Select).value
-        s.profile = CUSTOM
-        s.base_model = base if isinstance(base, str) else None
-        s.higher_model = higher if isinstance(higher, str) else None
-        s.image_model = image if isinstance(image, str) and image != "none" else None
+        entry = {"name": name, "base": base, "higher": higher, "image": image}
+        s.saved_configs = [c for c in s.saved_configs if c["name"] != name] + [entry]
+        s.profile, s.base_model, s.higher_model, s.image_model = name, base, higher, image
         self.app.save_settings()
         self.app.push_screen(DownloadScreen())
 
@@ -271,30 +347,56 @@ class DownloadScreen(DentScreen):
         yield Footer()
 
     def on_mount(self) -> None:
-        s = self.app.settings
-        profile = active_profile(s)
-        self.planned: list = []
+        self.planned: list[PlannedFile] = []
         self._cancel = False
+        self._problems: list[str] = []
         table = self.query_one("#plan", DataTable)
         table.add_columns("File", "Size", "Status")
+        s = self.app.settings
+        profile = active_profile(s)
         if profile is None:
             self.query_one("#plan-title", Label).update("Nothing selected yet.")
             self.query_one("#start", Button).disabled = True
             return
-        self.query_one("#plan-title", Label).update(f"Configuration: {profile.title}")
+        self.query_one("#plan-title", Label).update(f"Configuration: {profile.name}")
         self.planned = plan_downloads(s, profile)
+        self._check_paths(profile)
+        self._render()
+
+    def _check_paths(self, profile: Profile) -> None:
+        checks = [
+            (profile.base, False, "Base model"),
+            (profile.higher, False, "Higher model"),
+            (profile.image, True, "Image model"),
+        ]
+        for ref, image, role in checks:
+            if ref and kind_of(ref) == "path":
+                location = location_of(ref)
+                problem = check_image_path(location) if image else check_chat_path(location)
+                if problem:
+                    self._problems.append(f"{role}: {problem}")
+
+    def _render(self) -> None:
+        table = self.query_one("#plan", DataTable)
+        table.clear()
         for p in self.planned:
             table.add_row(p.label, f"{p.file.size_bytes / 2**30:.2f} GiB", "ready" if p.present else "to download")
         missing = [p for p in self.planned if not p.present]
-        if not missing:
-            self.query_one("#status", Label).update("Everything is already downloaded.")
-            self.query_one("#start", Button).disabled = True
+        status = self.query_one("#status", Label)
+        start = self.query_one("#start", Button)
+        if self._problems:
+            status.update(" ".join(self._problems))
+            start.disabled = True
+        elif not missing:
+            status.update("Everything for this configuration is ready.")
+            start.disabled = True
         else:
             total = sum(p.file.size_bytes for p in missing)
-            self.query_one("#status", Label).update(
+            status.update(
                 f"{len(missing)} file(s) to download, {total / 2**30:.1f} GiB in total. "
                 f"Saved in {self.app.settings.model_path}"
             )
+            start.disabled = False
 
     @on(Button.Pressed, "#start")
     def start(self) -> None:
@@ -309,7 +411,6 @@ class DownloadScreen(DentScreen):
 
     @work(thread=True, exclusive=True)
     def run_download(self) -> None:
-        s = self.app.settings
         missing = [p for p in self.planned if not p.present]
         total = sum(p.file.size_bytes for p in missing) or 1
         finished = 0
@@ -317,20 +418,24 @@ class DownloadScreen(DentScreen):
         for index, item in enumerate(missing, start=1):
             base_done = finished
 
-            def progress(done: int, size: int, label=item.label, base_done=base_done) -> None:
+            def progress(done: int, size: int, label=item.label, base_done=base_done, index=index) -> None:
                 overall = (base_done + done) / total * 100
-                self.app.call_from_thread(self._set_progress, overall, f"{index}/{len(missing)} {label}: {done / 2**20:.0f} of {size / 2**20:.0f} MiB")
+                self.app.call_from_thread(
+                    self._set_progress,
+                    overall,
+                    f"{index}/{len(missing)} {label}: {done / 2**20:.0f} of {size / 2**20:.0f} MiB",
+                )
 
             try:
                 download.fetch(item.file, item.dest, progress, lambda: self._cancel)
-            except Exception as e:  # network or disk errors: report and stop, the .part file is kept for resume
+            except Exception as e:  # network or disk errors: report and stop; the .part file is kept for resume
                 self.app.call_from_thread(self._set_status, f"Stopped: {e}")
                 self.app.call_from_thread(self._enable_start)
                 return
             finished += item.file.size_bytes
 
         self.app.call_from_thread(self._set_progress, 100.0, "All files downloaded.")
-        self.app.call_from_thread(self._mark_done)
+        self.app.call_from_thread(self._refresh_after_download)
 
     def _set_progress(self, percent: float, text: str) -> None:
         self.query_one("#bar", ProgressBar).update(progress=percent)
@@ -342,39 +447,27 @@ class DownloadScreen(DentScreen):
     def _enable_start(self) -> None:
         self.query_one("#start", Button).disabled = False
 
-    def _mark_done(self) -> None:
-        table = self.query_one("#plan", DataTable)
-        for row_index, p in enumerate(self.planned):
-            table.update_cell_at((row_index, 2), "ready")
-        self.query_one("#start", Button).disabled = True
+    def _refresh_after_download(self) -> None:
+        self.planned = plan_downloads(self.app.settings, active_profile(self.app.settings))
+        self._render()
 
 
-def _chat_name(key: str | None) -> str:
-    if not key:
-        return "none"
-    return next(m.name for m in CHAT_MODELS if m.key == key)
+def _mark(options: list[tuple[str, str]], hw: Hardware, image: bool) -> list[tuple[str, str]]:
+    """Mark the catalog options that will not run here, so people see why before picking them."""
+    from .refs import catalog_ref  # noqa: F401  (keeps the option format in one place)
 
-
-def _image_name(key: str | None) -> str:
-    if not key:
-        return "none"
-    return next(m.name for m in IMAGE_MODELS if m.key == key)
-
-
-def _mark(options: list[tuple[str, str]], hw: Hardware) -> list[tuple[str, str]]:
-    """Mark the options that will not run here, so people can see why before picking them."""
     marked = []
-    for label, key in options:
-        if key == "none":
-            marked.append((label, key))
+    for label, ref in options:
+        if kind_of(ref) != "catalog":
+            marked.append((label, ref))
             continue
-        try:
-            m = chat_model(key)
-            fit = chat_fit(m, hw)
-        except KeyError:
+        key = location_of(ref)
+        if image:
             fit = image_fit(image_model(key), hw)
+        else:
+            fit = chat_fit(chat_model(key), hw)
         suffix = "" if fit.usable else "  [will not run here]"
-        marked.append((label + suffix, key))
+        marked.append((label + suffix, ref))
     return marked
 
 
