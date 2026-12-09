@@ -159,7 +159,7 @@ class ConfigurationsScreen(DentScreen):
         s = self.app.settings
         s.profile = profile.key
         s.base_model, s.higher_model, s.image_model = profile.base, profile.higher, profile.image
-        settings_mod.save(s)
+        self.app.save_settings()
         self.app.push_screen(DownloadScreen())
 
 
@@ -178,9 +178,9 @@ class CustomScreen(DentScreen):
             classes="hint",
         )
         yield Label("Base chat model")
-        yield Select(_mark(base_opts, hw), value=s.base_model or Select.BLANK, allow_blank=False, id="base")
+        yield Select(_mark(base_opts, hw), value=s.base_model or Select.BLANK, allow_blank=True, id="base", prompt="Choose a base model")
         yield Label("Higher chat model")
-        yield Select(_mark(higher_opts, hw), value=s.higher_model or Select.BLANK, allow_blank=False, id="higher")
+        yield Select(_mark(higher_opts, hw), value=s.higher_model or Select.BLANK, allow_blank=True, id="higher", prompt="Choose a higher model")
         yield Label("Image model")
         yield Select(_mark(image_opts, hw), value=s.image_model or "none", allow_blank=False, id="image")
         with Horizontal(classes="buttons"):
@@ -198,7 +198,7 @@ class CustomScreen(DentScreen):
         s.base_model = base if isinstance(base, str) else None
         s.higher_model = higher if isinstance(higher, str) else None
         s.image_model = image if isinstance(image, str) and image != "none" else None
-        settings_mod.save(s)
+        self.app.save_settings()
         self.app.push_screen(DownloadScreen())
 
     @on(Button.Pressed, "#back")
@@ -250,7 +250,7 @@ class HardwareScreen(DentScreen):
             error.update("Model folder cannot be empty.")
             return
         s.model_dir = model_dir
-        settings_mod.save(s)
+        self.app.save_settings()
         self.app.pop_screen()
 
     @on(Button.Pressed, "#back")
@@ -365,6 +365,9 @@ def _mark(options: list[tuple[str, str]], hw: Hardware) -> list[tuple[str, str]]
     """Mark the options that will not run here, so people can see why before picking them."""
     marked = []
     for label, key in options:
+        if key == "none":
+            marked.append((label, key))
+            continue
         try:
             m = chat_model(key)
             fit = chat_fit(m, hw)
@@ -384,6 +387,9 @@ class DentApp(App):
         super().__init__()
         self._settings_path = settings_path
         self.settings = settings_mod.load(settings_path)
+
+    def save_settings(self) -> None:
+        settings_mod.save(self.settings, self._settings_path)
 
     def on_mount(self) -> None:
         self.push_screen(HomeScreen())
