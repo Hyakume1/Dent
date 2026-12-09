@@ -135,9 +135,10 @@ CommandsScreen {
     height: auto;
     width: 100%;
     margin-top: 1;
+    overflow-x: auto;
 }
 #chat-buttons Button {
-    min-width: 12;
+    min-width: 8;
     width: auto;
     margin-right: 1;
 }
