@@ -684,7 +684,7 @@ class ConversationsScreen(ModalScreen[str]):
         for conv in self._items:
             messages = len(convs.visible_messages(conv.get("history", [])))
             model = display_name(conv.get("ref")) if conv.get("ref") else conv.get("which", "")
-            table.add_row(conv.get("title") or "(untitled)", (conv.get("updated") or "")[:16],
+            table.add_row(conv.get("title") or "(untitled)", (conv.get("updated") or "")[:16].replace("T", " "),
                           str(messages), model)
         empty = self.query_one("#conversations-empty", Static)
         empty.update("" if self._items else "No saved conversations yet. Each chat is saved after its first reply.")
