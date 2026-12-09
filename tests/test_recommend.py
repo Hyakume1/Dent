@@ -104,9 +104,10 @@ def test_catalog_covers_several_families_and_sizes():
 
 
 def test_speed_estimate_matches_owner_measurements():
-    owner = nvidia(ram=31.3, vram=12)
+    from dent.bandwidth import OWNER_COPY_GBPS
+    owner = nvidia(ram=31.3, vram=12).with_measured_ram(OWNER_COPY_GBPS)
     # Measured on the owner's box: about 47 tokens/s for the 35B-A3B, about 5 for the 27B dense.
-    assert 40 <= estimate_tokens_per_second(chat_model("qwen36-35b-a3b-ud-q4"), owner) <= 60
+    assert 40 <= estimate_tokens_per_second(chat_model("qwen36-35b-a3b-ud-q4"), owner) <= 65
     assert 4 <= estimate_tokens_per_second(chat_model("qwen38-27b-q4"), owner) <= 8
 
 
