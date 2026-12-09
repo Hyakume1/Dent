@@ -381,6 +381,7 @@ class HardwareScreen(DentScreen):
         )
         yield Input(value=s.llama_bench_path or "", placeholder="path to llama-bench (optional)", id="bench-path")
         yield Static(_bench_summary(s, hw), id="bench-status")
+        yield ProgressBar(id="bench-bar", total=None, show_eta=False)
         with Horizontal(classes="buttons"):
             yield Button("Measure speed of my configuration", id="bench")
         yield Label("", id="error", classes="error")
@@ -395,11 +396,13 @@ class HardwareScreen(DentScreen):
         s = self.app.settings
         s.llama_bench_path = raw or None
         self.app.save_settings()
-        self.query_one("#bench-status", Static).update("Starting the speed test...")
+        self.set_bench_status("Starting the speed test...", busy=True)
         self.app.start_speed_tests()
 
-    def set_bench_status(self, text: str) -> None:
+    def set_bench_status(self, text: str, busy: bool = True) -> None:
         self.query_one("#bench-status", Static).update(text)
+        self.query_one("#bench-bar", ProgressBar).display = busy
+        self.query_one("#bench", Button).disabled = busy
 
     @on(Button.Pressed, "#measure")
     def measure(self) -> None:
@@ -616,21 +619,24 @@ class DentApp(App):
         s = self.settings
         binary = find_llama_bench(s.llama_bench_path)
         if binary is None:
-            self._broadcast_bench("llama-bench not found. Put its path in the box above, then measure again.")
+            self._broadcast_bench("llama-bench not found. Put its path in the box above, then measure again.", busy=False)
             return
         refs = [r for r in (s.base_model, s.higher_model) if r and kind_of(r) == "catalog"]
         if not refs:
-            self._broadcast_bench("Pick a configuration with downloaded catalog models first.")
+            self._broadcast_bench("Pick a configuration with downloaded catalog models first.", busy=False)
             return
         fingerprint = detect(s.model_path).fingerprint
-        for ref in refs:
+        for number, ref in enumerate(refs, start=1):
             key = location_of(ref)
             files = catalog_files(ref, s.model_path, image=False)
             if not files or not files[0].present:
                 self._broadcast_bench(f"{chat_model(key).name}: not downloaded yet, skipped.")
                 continue
             dest = destination(s.model_path, files[0].file, "chat")
-            self._broadcast_bench(f"Timing {chat_model(key).name}... this can take a few minutes.")
+            self._broadcast_bench(
+                f"Timing {chat_model(key).name} ({number} of {len(refs)}). This can take a few minutes; "
+                "the bar keeps moving while it runs."
+            )
             try:
                 tok_s = benchmark(binary, dest)
             except BenchmarkError as e:
@@ -638,20 +644,20 @@ class DentApp(App):
                 continue
             self.call_from_thread(self._store_speed, fingerprint, key, tok_s)
             self._broadcast_bench(f"{chat_model(key).name}: {tok_s:.1f} tok/s measured.")
-        self._broadcast_bench(f"Speed test finished.\nllama-bench: {binary}")
+        self._broadcast_bench(f"Speed test finished.\nllama-bench: {binary}", busy=False)
 
     def _store_speed(self, fingerprint: str, key: str, tok_s: float) -> None:
         self.settings.speed_tests.setdefault(fingerprint, {})[key] = tok_s
         self.save_settings()
         self._refresh_all()
 
-    def _broadcast_bench(self, text: str) -> None:
-        self.call_from_thread(self._set_bench_text, text)
+    def _broadcast_bench(self, text: str, busy: bool = True) -> None:
+        self.call_from_thread(self._set_bench_text, text, busy)
 
-    def _set_bench_text(self, text: str) -> None:
+    def _set_bench_text(self, text: str, busy: bool) -> None:
         for screen in self.screen_stack:
             if isinstance(screen, HardwareScreen):
-                screen.set_bench_status(text)
+                screen.set_bench_status(text, busy)
 
     def _refresh_all(self) -> None:
         for screen in self.screen_stack:
