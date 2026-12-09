@@ -91,7 +91,7 @@ def test_manual_override_replaces_detected_vram():
     typed = detected.with_override(16)
     assert typed.vram_gib == 16
     assert typed.gpu_is_manual
-    assert recommend(typed).image.key == "flux-schnell-q4"      # 16 GiB: FLUX Q4 is the best at 10+ GiB
+    assert recommend(typed).image.key == "flux-schnell-q8"      # 16 GiB: FLUX Q8 is the best that fits
     assert recommend(detected).image.key == "zimage-turbo-q4"   # 8 GiB: Z-Image Q4 is the best at 6-9 GiB
 
 
