@@ -8,9 +8,10 @@ import pytest
 from dent import imagegen, settings as settings_mod
 from dent.agent import Permissions, ToolError, run_agent_turn, TOOLS
 from dent.app import ChatScreen, DentApp
-from dent.catalog import image_model
+from dent.catalog import IMAGE_MODELS, image_model
 from dent.download import destination
 from dent.imagegen import ImageError, build_command, find_sd_cli, generate, image_files, image_size
+from dent.refs import check_image_path
 
 FAKE_SD = '''#!{python}
 import json, pathlib, sys
@@ -39,12 +40,16 @@ def own_log(tmp_path, monkeypatch):
     monkeypatch.setattr(imagegen, "LOG_PATH", tmp_path / "sd-cli.log")
 
 
-def zimage_folder(root: Path) -> Path:
-    folder = root / "zimage"
+def klein_folder(root: Path) -> Path:
+    folder = root / "klein"
     folder.mkdir(parents=True)
-    for name in ("z-image-turbo-Q5_K_S.gguf", "Qwen3-4B-Q5_K_M.gguf", "ae.safetensors"):
+    for name in ("flux-2-klein-9b-Q5_K_S.gguf", "Qwen3-8B-Q4_K_M.gguf", "flux2-vae.safetensors"):
         (folder / name).write_bytes(b"x")
     return folder
+
+
+def test_the_only_image_model_is_klein():
+    assert [m.key for m in IMAGE_MODELS] == ["klein-q5"]
 
 
 def test_find_sd_cli_prefers_the_configured_path_then_path_then_build_folders(tmp_path, monkeypatch):
@@ -61,86 +66,73 @@ def test_find_sd_cli_prefers_the_configured_path_then_path_then_build_folders(tm
     assert find_sd_cli(str(tmp_path / "gone"), home=tmp_path / "nothing") is None
 
 
-def test_a_zimage_folder_is_found_by_its_file_names(tmp_path):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
-    assert files.family == "Z-Image"
-    assert files.diffusion.name == "z-image-turbo-Q5_K_S.gguf"
-    assert files.llm.name == "Qwen3-4B-Q5_K_M.gguf" and files.vae.name == "ae.safetensors"
+def test_a_klein_folder_is_found_by_its_file_names(tmp_path):
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
+    assert files.diffusion.name == "flux-2-klein-9b-Q5_K_S.gguf"
+    assert files.llm.name == "Qwen3-8B-Q4_K_M.gguf" and files.vae.name == "flux2-vae.safetensors"
 
 
-def test_an_incomplete_folder_says_what_it_is_missing(tmp_path):
+def test_an_incomplete_folder_says_what_is_missing(tmp_path):
     folder = tmp_path / "half"
     folder.mkdir()
-    (folder / "ae.safetensors").write_bytes(b"x")
+    (folder / "flux2-vae.safetensors").write_bytes(b"x")
     with pytest.raises(ImageError, match="incomplete"):
         image_files(f"path:{folder}", tmp_path)
 
 
-def test_a_single_checkpoint_file_is_a_checkpoint(tmp_path):
+def test_a_file_instead_of_a_folder_is_refused(tmp_path):
     ckpt = tmp_path / "dreamshaper.safetensors"
     ckpt.write_bytes(b"x")
-    files = image_files(f"path:{ckpt}", tmp_path)
-    assert files.family == "checkpoint" and files.checkpoint == ckpt and files.steps == 20
+    with pytest.raises(ImageError):
+        image_files(f"path:{ckpt}", tmp_path)
+    assert check_image_path(str(ckpt)) is not None
 
 
-def test_a_downloaded_catalog_model_is_found_in_the_image_folder(tmp_path):
-    model = image_model("zimage-turbo-q4")
-    for file in model.files:
+def test_a_downloaded_klein_is_found_in_the_image_folder(tmp_path):
+    for file in image_model("klein-q5").files:
         dest = destination(tmp_path, file, "image")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"x")
-    files = image_files("catalog:zimage-turbo-q4", tmp_path)
-    assert files.family == "Z-Image" and files.steps == 8
+    assert image_files("catalog:klein-q5", tmp_path).vae.name == "flux2-vae.safetensors"
 
 
-def test_a_catalog_model_not_yet_downloaded_says_so(tmp_path):
+def test_a_klein_not_yet_downloaded_says_so(tmp_path):
     with pytest.raises(ImageError, match="not downloaded"):
-        image_files("catalog:zimage-turbo-q4", tmp_path)
+        image_files("catalog:klein-q5", tmp_path)
 
 
-def test_the_zimage_command_keeps_the_text_encoder_on_the_cpu(tmp_path, fake_sd):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
+def test_the_command_uses_the_same_settings_every_time(tmp_path, fake_sd):
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
     cmd = build_command(fake_sd, files, "a lighthouse", tmp_path / "out.png", shape="portrait", seed=7)
-    assert "--backend" in cmd and cmd[cmd.index("--backend") + 1] == "te=cpu"
-    assert cmd[cmd.index("-W") + 1] == "832" and cmd[cmd.index("-H") + 1] == "1216"
+    assert cmd[cmd.index("--backend") + 1] == "te=cpu"
     assert cmd[cmd.index("--steps") + 1] == "8" and cmd[cmd.index("--seed") + 1] == "7"
-    assert "-i" not in cmd
+    assert cmd[cmd.index("-W") + 1] == "832" and cmd[cmd.index("-H") + 1] == "1216"
+    assert "-r" not in cmd and "-i" not in cmd and "--guidance" not in cmd
 
 
-def test_a_reference_adds_img2img_with_the_strength(tmp_path, fake_sd):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
-    ref = tmp_path / "ref.png"
-    cmd = build_command(fake_sd, files, "same style", tmp_path / "o.png", reference=ref, strength=0.4)
-    assert cmd[cmd.index("-i") + 1] == str(ref)
-    assert cmd[cmd.index("--strength") + 1] == "0.40"
+def test_a_reference_is_passed_as_the_picture_to_edit(tmp_path, fake_sd):
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
+    ref = tmp_path / "fox.png"
+    cmd = build_command(fake_sd, files, "put it at night", tmp_path / "o.png", reference=ref)
+    assert cmd[cmd.index("-r") + 1] == str(ref)
+    assert "--strength" not in cmd and "-i" not in cmd
 
 
-def test_strength_is_kept_in_a_safe_range(tmp_path, fake_sd):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
-    cmd = build_command(fake_sd, files, "x", tmp_path / "o.png", reference=tmp_path / "r.png", strength=5)
-    assert cmd[cmd.index("--strength") + 1] == "0.95"
-
-
-def test_sd15_sizes_are_native_and_sdxl_is_large(tmp_path):
-    ckpt = tmp_path / "v1-5.safetensors"
-    ckpt.write_bytes(b"x")
-    small = image_files(f"path:{ckpt}", tmp_path)
-    assert image_size(small, "square") == (512, 512)
-    assert image_size(small, "portrait") == (512, 768)
-    xl_file = tmp_path / "sd_xl_base_1.0.safetensors"
-    xl_file.write_bytes(b"x")
-    assert image_size(image_files(f"path:{xl_file}", tmp_path), "square") == (1024, 1024)
+def test_shapes_are_fixed_sizes():
+    assert image_size("square") == (1024, 1024)
+    assert image_size("landscape") == (1216, 832)
+    assert image_size("unknown") == (1024, 1024)
 
 
 def test_generate_writes_the_picture(tmp_path, fake_sd):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
     out = tmp_path / "images" / "a.png"
     generate(build_command(fake_sd, files, "a cat", out), out)
     assert out.read_bytes().startswith(b"\x89PNG")
 
 
 def test_a_failing_sd_cli_gives_the_reason_and_the_log(tmp_path, fake_sd):
-    files = image_files(f"path:{zimage_folder(tmp_path)}", tmp_path)
+    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
     out = tmp_path / "a.png"
     with pytest.raises(ImageError, match="out of memory") as err:
         generate(build_command(fake_sd, files, "FAIL please", out), out)
@@ -255,7 +247,7 @@ def setup_app(tmp_path, monkeypatch, image_ref, sd_path):
 
 
 def test_the_chat_model_is_unloaded_for_the_picture_and_loaded_again(tmp_path, monkeypatch, fake_sd):
-    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{zimage_folder(tmp_path)}", fake_sd)
+    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{klein_folder(tmp_path)}", fake_sd)
 
     async def run():
         app = DentApp(settings_path=settings_path, open_chat=True)
@@ -274,7 +266,7 @@ def test_the_chat_model_is_unloaded_for_the_picture_and_loaded_again(tmp_path, m
 
 
 def test_the_chat_model_comes_back_even_when_the_picture_fails(tmp_path, monkeypatch, fake_sd):
-    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{zimage_folder(tmp_path)}", fake_sd)
+    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{klein_folder(tmp_path)}", fake_sd)
 
     async def run():
         app = DentApp(settings_path=settings_path, open_chat=True)
@@ -291,7 +283,7 @@ def test_the_chat_model_comes_back_even_when_the_picture_fails(tmp_path, monkeyp
 
 
 def test_a_reference_outside_the_workspace_is_refused(tmp_path, monkeypatch, fake_sd):
-    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{zimage_folder(tmp_path)}", fake_sd)
+    settings_path, ws, events = setup_app(tmp_path, monkeypatch, f"path:{klein_folder(tmp_path)}", fake_sd)
     outside = tmp_path / "secret.png"
     outside.write_bytes(b"x")
 
@@ -308,57 +300,7 @@ def test_a_reference_outside_the_workspace_is_refused(tmp_path, monkeypatch, fak
     assert events == []  # nothing was unloaded
 
 
-def kontext_folder(root: Path) -> Path:
-    folder = root / "kontext"
-    folder.mkdir(parents=True)
-    for name in ("flux1-kontext-dev-Q4_K_S.gguf", "clip_l.safetensors", "t5xxl_fp8_e4m3fn.safetensors", "ae.safetensors"):
-        (folder / name).write_bytes(b"x")
-    return folder
-
-
-def klein_folder(root: Path) -> Path:
-    folder = root / "klein"
-    folder.mkdir(parents=True)
-    for name in ("flux-2-klein-9b-Q5_K_S.gguf", "Qwen3-8B-Q4_K_M.gguf", "flux2-vae.safetensors"):
-        (folder / name).write_bytes(b"x")
-    return folder
-
-
-def test_a_kontext_folder_is_recognised_and_edits_the_reference(tmp_path, fake_sd):
-    files = image_files(f"path:{kontext_folder(tmp_path)}", tmp_path)
-    assert files.family == "FLUX Kontext" and files.steps == 28 and files.guidance == 1.5
-    ref = tmp_path / "fox.png"
-    cmd = build_command(fake_sd, files, "put it at night", tmp_path / "o.png", reference=ref, strength=0.3)
-    assert cmd[cmd.index("-r") + 1] == str(ref)
-    assert "-i" not in cmd and "--strength" not in cmd
-    assert cmd[cmd.index("--guidance") + 1] == "1.5"
-    assert cmd[cmd.index("--backend") + 1] == "te=cpu" and "--clip_l" in cmd
-
-
-def test_a_klein_folder_is_recognised_and_edits_the_reference(tmp_path, fake_sd):
-    files = image_files(f"path:{klein_folder(tmp_path)}", tmp_path)
-    assert files.family == "FLUX.2 klein" and files.steps == 8
-    cmd = build_command(fake_sd, files, "winter", tmp_path / "o.png", reference=tmp_path / "f.png")
-    assert "-r" in cmd and "--llm" in cmd and "--guidance" not in cmd
-    assert "--clip_l" not in cmd
-
-
-def test_klein_without_a_reference_is_plain_text_to_image(tmp_path, fake_sd):
-    cmd = build_command(fake_sd, image_files(f"path:{klein_folder(tmp_path)}", tmp_path), "a boat", tmp_path / "o.png")
-    assert "-r" not in cmd and "-i" not in cmd
-
-
-def test_downloaded_kontext_and_klein_are_found_by_their_files(tmp_path):
-    for key in ("kontext-q4", "klein-q5"):
-        for file in image_model(key).files:
-            dest = destination(tmp_path, file, "image")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(b"x")
-    assert image_files("catalog:kontext-q4", tmp_path).family == "FLUX Kontext"
-    assert image_files("catalog:klein-q5", tmp_path).family == "FLUX.2 klein"
-
-
-def test_the_refs_checks_accept_both_folders(tmp_path):
-    from dent.refs import check_image_path
-    assert check_image_path(str(kontext_folder(tmp_path))) is None
+def test_the_settings_check_accepts_the_klein_folder_and_names_what_is_missing(tmp_path):
     assert check_image_path(str(klein_folder(tmp_path))) is None
+    (tmp_path / "partial").mkdir()
+    assert "missing" in check_image_path(str(tmp_path / "partial"))
