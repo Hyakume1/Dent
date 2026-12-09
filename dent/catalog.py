@@ -143,6 +143,9 @@ FLUX_VAE = ModelFile("black-forest-labs/FLUX.1-schnell", "ae.safetensors", 335_3
 FLUX_CLIP_L = ModelFile("comfyanonymous/flux_text_encoders", "clip_l.safetensors", 246_144_152)
 FLUX_T5_FP8 = ModelFile("comfyanonymous/flux_text_encoders", "t5xxl_fp8_e4m3fn.safetensors", 4_893_934_904)
 
+KLEIN_TEXT_ENCODER = ModelFile("unsloth/Qwen3-8B-GGUF", "Qwen3-8B-Q4_K_M.gguf", 5_027_784_512)
+FLUX2_VAE = ModelFile("Comfy-Org/Flux-2-Dev", "split_files/vae/flux2-vae.safetensors", 336_213_556)
+
 IMAGE_MODELS: tuple[ImageModel, ...] = (
     ImageModel(
         "sd15", "Stable Diffusion 1.5", "Stable Diffusion", 4.0,
@@ -203,6 +206,29 @@ IMAGE_MODELS: tuple[ImageModel, ...] = (
         ),
         "FLUX schnell at near full quality. Wants 16 GiB of GPU memory or more.",
         quality=8.5,
+    ),
+    # Editing models: they take a reference picture and change it as a whole.
+    ImageModel(
+        "kontext-q4", "FLUX.1 Kontext (Q4_K_S)", "FLUX", 10.0,
+        (
+            ModelFile("QuantStack/FLUX.1-Kontext-dev-GGUF", "flux1-kontext-dev-Q4_K_S.gguf", 6_797_337_888),
+            FLUX_CLIP_L,
+            FLUX_T5_FP8,
+            FLUX_VAE,
+        ),
+        "Edits a picture you give it: change the scene, clothes or style and keep the composition. "
+        "Slow, about 28 steps.",
+        quality=6.5,
+    ),
+    ImageModel(
+        "klein-q5", "FLUX.2 klein 9B (Q5_K_S)", "FLUX.2", 10.0,
+        (
+            ModelFile("unsloth/FLUX.2-klein-9B-GGUF", "flux-2-klein-9b-Q5_K_S.gguf", 6_938_220_832),
+            KLEIN_TEXT_ENCODER,
+            FLUX2_VAE,
+        ),
+        "Quick pictures in 8 steps, and edits of a reference picture. Needs about 10 GiB of GPU memory.",
+        quality=6.5,
     ),
 )
 

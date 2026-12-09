@@ -70,6 +70,8 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
                         "The model picks the prompt and asks you before it runs."),
         ("Change a picture", "\"Make the sky stormy, from images/lighthouse.png, strength 0.4.\" Strength is how far it "
                              "may move from the reference: 0.2 keeps it close, 0.9 changes most of it."),
+        ("Edit a picture", "With FLUX Kontext or FLUX.2 klein, the reference is edited as a whole: \"Put the fox "
+                           "in a winter coat, keep the pose.\" Strength does not apply to these two."),
         ("Same style", "\"Make a harbour in the same style as art/mural.png.\" The model cannot see the reference, "
                        "so it has to describe the style in its prompt. A reference only starts from that image."),
         ("GPU", "The chat model is unloaded while a picture is made, then loads again on its own."),

@@ -33,12 +33,16 @@ class ImageError(Exception):
 
 @dataclass(frozen=True)
 class ImageFiles:
-    family: str                       # "Z-Image", "FLUX" or "checkpoint"
+    family: str                       # "Z-Image", "FLUX", "FLUX Kontext", "FLUX.2 klein" or "checkpoint"
     native: int                       # the size the model was trained at
     steps: int
     cfg: float
+    guidance: float | None = None     # FLUX Kontext's guidance (--guidance)
+    # Kontext and klein take the reference as a whole picture to edit (-r). The others start
+    # from it (img2img, -i with a strength).
+    edits_reference: bool = False
     diffusion: Path | None = None
-    llm: Path | None = None           # Z-Image text encoder
+    llm: Path | None = None           # Z-Image and klein text encoder
     clip_l: Path | None = None        # FLUX text encoders
     t5: Path | None = None
     vae: Path | None = None
@@ -64,13 +68,11 @@ def find_sd_cli(configured: str | None = None, home: Path | None = None) -> Path
 def _role(name: str) -> str | None:
     n = name.lower()
     if n.endswith(".gguf"):
-        if "z-image" in n:
+        if "z-image" in n or "flux1" in n or "flux-2-klein" in n:
             return "diffusion"
-        if "flux1" in n:
-            return "diffusion"
-        if "qwen3-4b" in n:
+        if "qwen3-4b" in n or "qwen3-8b" in n:
             return "llm"
-    if n == "ae.safetensors":
+    if n == "ae.safetensors" or n.endswith("vae.safetensors"):
         return "vae"
     if n.startswith("clip_l") and n.endswith(".safetensors"):
         return "clip_l"
@@ -87,15 +89,25 @@ def _assemble(found: dict[str, Path], native_hint: str = "") -> ImageFiles:
         big = "xl" in native_hint.lower()
         return ImageFiles("checkpoint", native=1024 if big else 512, steps=20, cfg=7.0,
                           checkpoint=found["checkpoint"])
-    if "diffusion" in found and "vae" in found and "llm" in found:
-        return ImageFiles("Z-Image", native=1024, steps=8, cfg=1.0, diffusion=found["diffusion"],
+    diffusion = found.get("diffusion")
+    name = diffusion.name.lower() if diffusion else ""
+    if diffusion and "vae" in found and "llm" in found and "flux-2-klein" in name:
+        return ImageFiles("FLUX.2 klein", native=1024, steps=8, cfg=1.0, edits_reference=True,
+                          diffusion=diffusion, llm=found["llm"], vae=found["vae"])
+    if diffusion and "vae" in found and "clip_l" in found and "t5" in found and "kontext" in name:
+        return ImageFiles("FLUX Kontext", native=1024, steps=28, cfg=1.0, guidance=1.5, edits_reference=True,
+                          diffusion=diffusion, clip_l=found["clip_l"], t5=found["t5"], vae=found["vae"])
+    if diffusion and "vae" in found and "llm" in found:
+        return ImageFiles("Z-Image", native=1024, steps=8, cfg=1.0, diffusion=diffusion,
                           llm=found["llm"], vae=found["vae"])
-    if "diffusion" in found and "vae" in found and "clip_l" in found and "t5" in found:
-        return ImageFiles("FLUX", native=1024, steps=4, cfg=1.0, diffusion=found["diffusion"],
+    if diffusion and "vae" in found and "clip_l" in found and "t5" in found:
+        return ImageFiles("FLUX", native=1024, steps=4, cfg=1.0, diffusion=diffusion,
                           clip_l=found["clip_l"], t5=found["t5"], vae=found["vae"])
     raise ImageError("The image model files are incomplete. A Z-Image folder needs the Z-Image .gguf, "
                      "the Qwen3-4B .gguf and ae.safetensors. A FLUX folder needs the FLUX .gguf, clip_l, "
-                     "t5xxl and ae.safetensors. Or give one .safetensors checkpoint.")
+                     "t5xxl and ae.safetensors. FLUX Kontext needs its .gguf with clip_l, t5xxl and ae.safetensors. "
+                     "FLUX.2 klein needs its .gguf, the Qwen3-8B .gguf and flux2-vae.safetensors. "
+                     "Or give one .safetensors checkpoint.")
 
 
 def image_files(ref: str, model_dir: Path) -> ImageFiles:
@@ -142,6 +154,12 @@ def build_command(sd: Path, files: ImageFiles, prompt: str, output: Path, shape:
     if files.family == "Z-Image":
         model = ["--diffusion-model", str(files.diffusion), "--llm", str(files.llm),
                  "--vae", str(files.vae), "--backend", "te=cpu"]
+    elif files.family == "FLUX.2 klein":
+        model = ["--diffusion-model", str(files.diffusion), "--llm", str(files.llm),
+                 "--vae", str(files.vae), "--backend", "te=cpu"]
+    elif files.family == "FLUX Kontext":
+        model = ["--diffusion-model", str(files.diffusion), "--clip_l", str(files.clip_l),
+                 "--t5xxl", str(files.t5), "--vae", str(files.vae), "--backend", "te=cpu"]
     elif files.family == "FLUX":
         model = ["--diffusion-model", str(files.diffusion), "--clip_l", str(files.clip_l),
                  "--t5xxl", str(files.t5), "--vae", str(files.vae)]
@@ -152,7 +170,11 @@ def build_command(sd: Path, files: ImageFiles, prompt: str, output: Path, shape:
                "--steps", str(files.steps), "-W", str(width), "-H", str(height),
                "-p", prompt, "-o", str(output),
                "--seed", str(random.randrange(2**31) if seed is None else seed)]
-    if reference is not None:
+    if files.guidance is not None:
+        command += ["--guidance", f"{files.guidance:.1f}"]
+    if reference is not None and files.edits_reference:
+        command += ["-r", str(reference)]
+    elif reference is not None:
         command += ["-i", str(reference), "--strength", f"{min(max(strength, 0.05), 0.95):.2f}"]
     return command
 

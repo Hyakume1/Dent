@@ -22,6 +22,8 @@ PATH = "path:"
 IMAGE_FAMILIES = {
     "Z-Image": (("z-image", ".gguf"), ("qwen3-4b", ".gguf"), ("ae.safetensors", None)),
     "FLUX": (("flux1-schnell", ".gguf"), ("clip_l", ".safetensors"), ("t5xxl", ".safetensors"), ("ae.safetensors", None)),
+    "FLUX Kontext": (("flux1-kontext", ".gguf"), ("clip_l", ".safetensors"), ("t5xxl", ".safetensors"), ("ae.safetensors", None)),
+    "FLUX.2 klein": (("flux-2-klein", ".gguf"), ("qwen3-8b", ".gguf"), ("flux2-vae", None)),
 }
 CHECKPOINT_SUFFIXES = (".safetensors", ".ckpt")  # a single-file Stable Diffusion model
 

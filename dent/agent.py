@@ -75,9 +75,10 @@ TOOLS = [
 IMAGE_TOOL = {"type": "function", "function": {
     "name": "make_image",
     "description": "Make a picture with the image model and save it in the workspace as a .png. Give "
-                   "'reference' to start from an existing image in the workspace: a small strength keeps it "
-                   "close, a large one changes it more. You cannot see the reference, so describe its style "
-                   "and what to change in the prompt. Needs the user's approval.",
+                   "'reference' to start from an existing image in the workspace. With most models a small "
+                   "strength keeps it close and a large one changes it more. With editing models (FLUX Kontext, "
+                   "FLUX.2 klein) the reference is edited as a whole and strength is ignored. You cannot see the "
+                   "reference, so describe its style and what to change in the prompt. Needs the user's approval.",
     "parameters": {"type": "object", "properties": {
         "prompt": {"type": "string", "description": "What to draw, and the style in words."},
         "file": {"type": "string", "description": "Where to save it, relative to the workspace, e.g. 'images/castle.png'."},
