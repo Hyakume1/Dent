@@ -19,7 +19,6 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import (
     Checkbox,
     Button,
-    Checkbox,
     DataTable,
     Footer,
     Header,
