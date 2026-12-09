@@ -31,7 +31,7 @@ def test_app_starts_and_reaches_every_screen(tmp_path):
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("up", "up", "up", "up", "enter")  # Configurations (Chat is first)
+            await pilot.press("up", "up", "enter")  # Configurations (Chat is first)
             await pilot.pause()
             assert type(app.screen).__name__ == "ConfigurationsScreen"
             await pilot.press("escape")
@@ -52,7 +52,7 @@ def test_configurations_lists_only_saved_entries(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("enter")  # Configurations
+            await pilot.press("down", "enter")  # Configurations (Chat is first)
             await pilot.pause()
             table = app.screen.query_one("#configs")
             assert table.row_count == 1  # no recommended or preset rows
