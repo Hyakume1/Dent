@@ -26,6 +26,8 @@ The suggestion uses the GPU memory and system RAM it finds. Models that need mor
 
 ## Requirements
 
+The full list, with install commands for Arch, Debian/Ubuntu, Fedora and macOS, is in [DEPENDENCIES.md](DEPENDENCIES.md). Nothing is assumed to be installed: `dent --check` tests every item.
+
 - **Python 3.11 or newer.**
 - **llama.cpp's `llama-bench`.** Dent uses it to time models on your machine. Without it, Dent still works but every speed is an estimate. Install it with:
 
