@@ -37,7 +37,7 @@ def test_app_starts_and_reaches_every_screen(tmp_path):
             await pilot.press("escape")
             await pilot.pause()
 
-            await pilot.press("down", "down", "enter")  # Custom build
+            await pilot.press("down", "enter")  # Custom build
             await pilot.pause()
             assert type(app.screen).__name__ == "CustomScreen"
 
@@ -73,7 +73,7 @@ def test_empty_configurations_shows_guidance(tmp_path):
         app = DentApp(settings_path=path)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
-            await pilot.press("enter")
+            await pilot.press("down", "enter")  # Configurations (Chat is first)
             await pilot.pause()
             hint = str(app.screen.query_one("#hint").render())
             assert "no saved configurations" in hint.lower()
