@@ -17,12 +17,12 @@ Chat and image generation are not wired up yet. This is the menu and the downloa
 
 | Role | Choices |
 | --- | --- |
-| Chat models | 21 models from Qwen 3.5, 3.6 and 3.8, Gemma 3 and 4, Llama 3.2, 3.1 and 3.3 (70B), Mistral Small 3.2, Phi-4 mini and 14B, and DeepSeek R1 Distill 32B. From 0.8B for a small laptop up to 70B for a workstation. |
-| Image | Z-Image-Turbo Q4_K_S (6 GiB+ GPU) or Q5_K_S (10 GiB+ GPU), with its text encoder and VAE |
+| Chat models | 20 models from Qwen 3.5, 3.6 and 3.8, Gemma 3 and 4, Llama 3.2, 3.1 and 3.3 (70B), Mistral Small 3.2, Phi-4 mini and 14B, and DeepSeek R1 Distill 32B. From 0.8B for a small laptop up to 70B for a workstation. |
+| Image (optional) | Stable Diffusion 1.5 (4 GiB+ GPU), Stable Diffusion XL base (8 GiB+), Z-Image-Turbo Q4 (6 GiB+) and Q5 (10 GiB+), FLUX.1 schnell Q4 (10 GiB+) and Q8 (16 GiB+). Each comes with the files it needs. |
 
 Choose for me (in Custom build) reads this computer's CPU, RAM, GPU and measured speeds. It picks a fast base model and a stronger, slower higher model that the computer can run.
 
-The suggestion uses the GPU memory and system RAM it finds. Models that need more than that are skipped or marked "will not run here". Image generation needs a GPU with at least 6 GiB; on CPU-only machines it is skipped.
+The suggestion uses the GPU memory and system RAM it finds. Models that need more than that are skipped or marked "will not run here". Image generation is optional and off by default. Tick "Include an image model" in Custom build to add one. On CPU-only machines no image model is suggested.
 
 ## Requirements
 
