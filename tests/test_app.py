@@ -93,7 +93,9 @@ def test_custom_build_saves_a_named_configuration(tmp_path):
             await pilot.pause()
             app.screen.query_one("#name").value = "Mine"
             await pilot.pause()
-            app.screen.query_one("#base-path").value = str(path)  # not a .gguf: must be refused
+            notes = tmp_path / "notes.txt"
+            notes.write_text("not a model")
+            app.screen.query_one("#base-path").value = str(notes)  # real file, wrong type: must be refused
             await pilot.pause()
             app.screen.query_one("#save").press()
             await pilot.pause()
