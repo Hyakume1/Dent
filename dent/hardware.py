@@ -11,7 +11,7 @@ import os
 import platform
 import shutil
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import psutil
@@ -38,6 +38,8 @@ class Hardware:
     gpu_is_manual: bool = False
     # Measured single-thread memory copy speed (GB/s), from bandwidth.measure_copy_gbps.
     ram_copy_gbps: float | None = None
+    # Measured generation speeds on this machine, tokens/s, keyed by catalog model key (see runtime.py).
+    speed_tests: dict[str, float] = field(default_factory=dict)
 
     @property
     def fingerprint(self) -> str:
@@ -46,6 +48,9 @@ class Hardware:
 
     def with_measured_ram(self, copy_gbps: float | None) -> "Hardware":
         return replace(self, ram_copy_gbps=copy_gbps)
+
+    def with_speed_tests(self, tests: dict[str, float]) -> "Hardware":
+        return replace(self, speed_tests=dict(tests))
 
     @property
     def vram_gib(self) -> float:
