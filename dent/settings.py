@@ -20,6 +20,7 @@ def _default_model_dir() -> Path:
 
 
 CONFIG_PATH = _config_dir() / "settings.json"
+IMAGE_CATALOG_REF = "catalog:klein-q5"  # the only image model (see catalog.IMAGE_MODELS)
 
 
 @dataclass
@@ -60,6 +61,15 @@ def _migrate(s: Settings) -> Settings:
         value = getattr(s, field_name)
         if value and ":" not in value:
             setattr(s, field_name, f"catalog:{value}")
+    # Image generation uses one model now: older picks are moved to it.
+    for field_name in ("image_model",):
+        value = getattr(s, field_name)
+        if value and value.startswith("catalog:") and value != IMAGE_CATALOG_REF:
+            setattr(s, field_name, IMAGE_CATALOG_REF)
+    for entry in s.saved_configs:
+        image = entry.get("image")
+        if image and image.startswith("catalog:") and image != IMAGE_CATALOG_REF:
+            entry["image"] = IMAGE_CATALOG_REF
     names = {c.get("name") for c in s.saved_configs}
     if s.profile not in names:
         s.profile = None

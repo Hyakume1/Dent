@@ -17,15 +17,9 @@ from .download import destination, is_present
 CATALOG = "catalog:"
 PATH = "path:"
 
-# Files that identify a folder as a set of image model files, by family.
-# A family matches when every (name fragment, suffix) pair is found in the folder.
-IMAGE_FAMILIES = {
-    "Z-Image": (("z-image", ".gguf"), ("qwen3-4b", ".gguf"), ("ae.safetensors", None)),
-    "FLUX": (("flux1-schnell", ".gguf"), ("clip_l", ".safetensors"), ("t5xxl", ".safetensors"), ("ae.safetensors", None)),
-    "FLUX Kontext": (("flux1-kontext", ".gguf"), ("clip_l", ".safetensors"), ("t5xxl", ".safetensors"), ("ae.safetensors", None)),
-    "FLUX.2 klein": (("flux-2-klein", ".gguf"), ("qwen3-8b", ".gguf"), ("flux2-vae", None)),
-}
-CHECKPOINT_SUFFIXES = (".safetensors", ".ckpt")  # a single-file Stable Diffusion model
+# The files that identify a folder as the image model (FLUX.2 klein). Each (name fragment, suffix)
+# pair must be found in the folder.
+IMAGE_FILES = (("flux-2-klein", ".gguf"), ("qwen3-8b", ".gguf"), ("flux2-vae", None))
 
 
 def catalog_ref(key: str) -> str:
@@ -73,26 +67,20 @@ def check_chat_path(text: str) -> str | None:
 
 
 def check_image_path(text: str) -> str | None:
-    """None if the path is a usable image model: a single checkpoint file, or a folder of files
-    for one of IMAGE_FAMILIES. Otherwise a sentence about what is missing."""
+    """None if the path is a folder with the FLUX.2 klein files. Otherwise a sentence about what is missing."""
     path = Path(text).expanduser()
     if path.is_file():
-        if path.suffix.lower() in CHECKPOINT_SUFFIXES:
-            return None
-        return f"{path.name} is not a model checkpoint (.safetensors or .ckpt)."
+        return f"{path.name} is a file. Give the folder that holds the FLUX.2 klein files."
     if not path.is_dir():
-        return f"No file or folder at {path}."
+        return f"No folder at {path}."
     names = [p.name.lower() for p in path.iterdir() if p.is_file()]
-    options = []
-    for family, needles in IMAGE_FAMILIES.items():
-        missing = [
-            fragment for fragment, suffix in needles
-            if not any(fragment in n and (suffix is None or n.endswith(suffix)) for n in names)
-        ]
-        if not missing:
-            return None
-        options.append(f"{family} needs {', '.join(missing)}")
-    return f"{path} is missing image model files ({'; or '.join(options)}), or give one .safetensors checkpoint."
+    missing = [
+        fragment for fragment, suffix in IMAGE_FILES
+        if not any(fragment in n and (suffix is None or n.endswith(suffix)) for n in names)
+    ]
+    if missing:
+        return f"{path} is missing FLUX.2 klein files ({', '.join(missing)})."
+    return None
 
 
 @dataclass(frozen=True)

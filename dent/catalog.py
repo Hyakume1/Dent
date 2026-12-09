@@ -135,79 +135,12 @@ CHAT_MODELS: tuple[ChatModel, ...] = (
               "Reasoning model that thinks before it answers, so replies are slow. Dense 32B.", 6.5),
 )
 
-ZIMAGE_TEXT_ENCODER_Q4 = ModelFile("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", 2_497_281_312)
-ZIMAGE_TEXT_ENCODER_Q5 = ModelFile("unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q5_K_M.gguf", 2_889_514_272)
-ZIMAGE_VAE = ModelFile("Comfy-Org/Z-Image-Turbo", "split_files/vae/ae.safetensors", 335_304_388)
-
-FLUX_VAE = ModelFile("black-forest-labs/FLUX.1-schnell", "ae.safetensors", 335_304_388)
-FLUX_CLIP_L = ModelFile("comfyanonymous/flux_text_encoders", "clip_l.safetensors", 246_144_152)
-FLUX_T5_FP8 = ModelFile("comfyanonymous/flux_text_encoders", "t5xxl_fp8_e4m3fn.safetensors", 4_893_934_904)
-
 KLEIN_TEXT_ENCODER = ModelFile("unsloth/Qwen3-8B-GGUF", "Qwen3-8B-Q4_K_M.gguf", 5_027_784_512)
 FLUX2_VAE = ModelFile("Comfy-Org/Flux-2-Dev", "split_files/vae/flux2-vae.safetensors", 336_213_556)
 
+# The one image model Dent offers. It makes pictures from a prompt and edits a reference picture
+# as a whole, so every configuration uses the same generation path.
 IMAGE_MODELS: tuple[ImageModel, ...] = (
-    ImageModel(
-        "sd15", "Stable Diffusion 1.5", "Stable Diffusion", 4.0,
-        (
-            ModelFile("stable-diffusion-v1-5/stable-diffusion-v1-5",
-                      "v1-5-pruned-emaonly.safetensors", 4_265_146_304),
-        ),
-        "The classic small model. Quick on modest GPUs, 512 px images, simpler results.",
-        quality=3.0,
-    ),
-    ImageModel(
-        "sdxl", "Stable Diffusion XL base 1.0", "Stable Diffusion", 8.0,
-        (
-            ModelFile("stabilityai/stable-diffusion-xl-base-1.0",
-                      "sd_xl_base_1.0.safetensors", 6_938_078_334),
-        ),
-        "Larger SDXL model, 1024 px images. Needs about 8 GiB of GPU memory.",
-        quality=5.0,
-    ),
-    ImageModel(
-        "zimage-turbo-q4", "Z-Image-Turbo (Q4_K_S)", "Z-Image", 6.0,
-        (
-            ModelFile("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q4_K_S.gguf", 4_712_702_016),
-            ZIMAGE_TEXT_ENCODER_Q4,
-            ZIMAGE_VAE,
-        ),
-        "Fast image generation for 6-9 GiB of GPU memory. A little less detail than Q5.",
-        quality=6.5,
-    ),
-    ImageModel(
-        "flux-schnell-q4", "FLUX.1 schnell (Q4_K_S)", "FLUX", 10.0,
-        (
-            ModelFile("city96/FLUX.1-schnell-gguf", "flux1-schnell-Q4_K_S.gguf", 6_783_943_712),
-            FLUX_CLIP_L,
-            FLUX_T5_FP8,
-            FLUX_VAE,
-        ),
-        "FLUX schnell in four steps. Strong prompt following for about 10 GiB of GPU memory.",
-        quality=7.5,
-    ),
-    ImageModel(
-        "zimage-turbo-q5", "Z-Image-Turbo (Q5_K_S)", "Z-Image", 10.0,
-        (
-            ModelFile("unsloth/Z-Image-Turbo-GGUF", "z-image-turbo-Q5_K_S.gguf", 5_239_311_936),
-            ZIMAGE_TEXT_ENCODER_Q5,
-            ZIMAGE_VAE,
-        ),
-        "Z-Image-Turbo at higher quality. Recommended with 10 GiB of GPU memory or more.",
-        quality=7.0,
-    ),
-    ImageModel(
-        "flux-schnell-q8", "FLUX.1 schnell (Q8_0)", "FLUX", 16.0,
-        (
-            ModelFile("city96/FLUX.1-schnell-gguf", "flux1-schnell-Q8_0.gguf", 12_687_821_728),
-            FLUX_CLIP_L,
-            FLUX_T5_FP8,
-            FLUX_VAE,
-        ),
-        "FLUX schnell at near full quality. Wants 16 GiB of GPU memory or more.",
-        quality=8.5,
-    ),
-    # Editing models: they take a reference picture and change it as a whole.
     ImageModel(
         "kontext-q4", "FLUX.1 Kontext (Q4_K_S)", "FLUX", 10.0,
         (
@@ -231,6 +164,7 @@ IMAGE_MODELS: tuple[ImageModel, ...] = (
         quality=6.5,
     ),
 )
+
 
 
 def chat_model(key: str) -> ChatModel:
