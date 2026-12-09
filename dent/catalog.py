@@ -142,18 +142,6 @@ FLUX2_VAE = ModelFile("Comfy-Org/Flux-2-Dev", "split_files/vae/flux2-vae.safeten
 # as a whole, so every configuration uses the same generation path.
 IMAGE_MODELS: tuple[ImageModel, ...] = (
     ImageModel(
-        "kontext-q4", "FLUX.1 Kontext (Q4_K_S)", "FLUX", 10.0,
-        (
-            ModelFile("QuantStack/FLUX.1-Kontext-dev-GGUF", "flux1-kontext-dev-Q4_K_S.gguf", 6_797_337_888),
-            FLUX_CLIP_L,
-            FLUX_T5_FP8,
-            FLUX_VAE,
-        ),
-        "Edits a picture you give it: change the scene, clothes or style and keep the composition. "
-        "Slow, about 28 steps.",
-        quality=6.5,
-    ),
-    ImageModel(
         "klein-q5", "FLUX.2 klein 9B (Q5_K_S)", "FLUX.2", 10.0,
         (
             ModelFile("unsloth/FLUX.2-klein-9B-GGUF", "flux-2-klein-9b-Q5_K_S.gguf", 6_938_220_832),
@@ -164,7 +152,6 @@ IMAGE_MODELS: tuple[ImageModel, ...] = (
         quality=6.5,
     ),
 )
-
 
 
 def chat_model(key: str) -> ChatModel:
