@@ -178,9 +178,9 @@ class CustomScreen(DentScreen):
             classes="hint",
         )
         yield Label("Base chat model")
-        yield Select(_mark(base_opts, hw), value=s.base_model or Select.BLANK, allow_blank=True, id="base", prompt="Choose a base model")
+        yield Select(_mark(base_opts, hw), value=s.base_model or Select.NULL, allow_blank=True, id="base", prompt="Choose a base model")
         yield Label("Higher chat model")
-        yield Select(_mark(higher_opts, hw), value=s.higher_model or Select.BLANK, allow_blank=True, id="higher", prompt="Choose a higher model")
+        yield Select(_mark(higher_opts, hw), value=s.higher_model or Select.NULL, allow_blank=True, id="higher", prompt="Choose a higher model")
         yield Label("Image model")
         yield Select(_mark(image_opts, hw), value=s.image_model or "none", allow_blank=False, id="image")
         with Horizontal(classes="buttons"):
