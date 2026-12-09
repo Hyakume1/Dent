@@ -58,6 +58,7 @@ from .chat import ChatError, ChatServer, chat_file, find_llama_server
 from .refs import is_ready, display_name
 import os
 from .agent import SYSTEM_PROMPT, Permissions, run_agent_turn, undo_last
+from . import conversations as convs
 from datetime import datetime
 from .help import as_text
 
@@ -626,6 +627,103 @@ class ApprovalScreen(ModalScreen[str]):
         self.dismiss("deny")
 
 
+class ConfirmScreen(ModalScreen[bool]):
+    BINDINGS = [("escape", "no", "No")]
+
+    def __init__(self, question: str) -> None:
+        super().__init__()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="confirm"):
+            yield Static(escape(self.question), id="confirm-text")
+            with Horizontal(classes="buttons"):
+                yield Button("Delete", variant="error", id="yes")
+                yield Button("Cancel", variant="primary", id="no")
+
+    @on(Button.Pressed)
+    def answered(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+    def action_no(self) -> None:
+        self.dismiss(False)
+
+
+class ConversationsScreen(ModalScreen[str]):
+    """Saved conversations, newest first. Returns the id of the one to open, or None."""
+
+    BINDINGS = [("escape", "close", "Close"), ("d", "delete", "Delete")]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="conversations-panel"):
+            yield Static("Saved conversations", classes="title")
+            yield Static("", id="conversations-empty")
+            yield DataTable(id="conversations", cursor_type="row")
+            with Horizontal(classes="buttons"):
+                yield Button("Open", variant="primary", id="open")
+                yield Button("Delete", variant="error", id="delete")
+                yield Button("Close", id="close")
+
+    def on_mount(self) -> None:
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self._items = convs.list_all()
+        table = self.query_one("#conversations", DataTable)
+        table.clear(columns=True)
+        table.add_columns("Title", "Last used", "Messages", "Model")
+        for conv in self._items:
+            messages = len(convs.visible_messages(conv.get("history", [])))
+            model = display_name(conv.get("ref")) if conv.get("ref") else conv.get("which", "")
+            table.add_row(conv.get("title") or "(untitled)", (conv.get("updated") or "")[:16],
+                          str(messages), model)
+        empty = self.query_one("#conversations-empty", Static)
+        empty.update("" if self._items else "No saved conversations yet. Each chat is saved after its first reply.")
+        table.display = bool(self._items)
+        self.query_one("#open", Button).disabled = not self._items
+        self.query_one("#delete", Button).disabled = not self._items
+
+    def _selected(self):
+        table = self.query_one("#conversations", DataTable)
+        if not self._items or table.cursor_row is None:
+            return None
+        return self._items[table.cursor_row]
+
+    @on(DataTable.RowSelected, "#conversations")
+    def open_row(self) -> None:
+        conv = self._selected()
+        if conv:
+            self.dismiss(conv["id"])
+
+    @on(Button.Pressed, "#open")
+    def open_button(self) -> None:
+        self.open_row()
+
+    @on(Button.Pressed, "#close")
+    def close_button(self) -> None:
+        self.dismiss(None)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#delete")
+    def delete_button(self) -> None:
+        self.action_delete()
+
+    def action_delete(self) -> None:
+        conv = self._selected()
+        if conv is None:
+            return
+
+        def decided(yes: bool) -> None:
+            if yes:
+                convs.delete(conv["id"])
+                self._refresh()
+
+        self.app.push_screen(ConfirmScreen(f"Delete \"{conv.get('title') or 'this conversation'}\"? "
+                                           "It cannot be undone."), decided)
+
+
 class CommandsScreen(ModalScreen[None]):
     """The guide to every command and capability. Opened from the Commands button in chat."""
 
@@ -649,7 +747,7 @@ class CommandsScreen(ModalScreen[None]):
 class ChatScreen(DentScreen):
     """Talk to the base or higher model of the active configuration."""
 
-    def __init__(self, which: str = "base") -> None:
+    def __init__(self, which: str = "base", conversation: dict | None = None) -> None:
         super().__init__()
         self.which = which
         self.history: list[dict] = []
@@ -658,6 +756,10 @@ class ChatScreen(DentScreen):
         self._closed = False
         self.permissions = Permissions()
         self.extra_dirs: list[Path] = []     # folders added with /add-dir, after the main one
+        self.chat_id: str | None = None      # set once the conversation is saved
+        self.title = ""
+        self.created: str | None = None
+        self._pending = conversation         # restored in on_mount
 
     def ref(self) -> str | None:
         s = self.app.settings
@@ -679,10 +781,14 @@ class ChatScreen(DentScreen):
                 yield Button("Higher model", id="switch")
                 yield Button("New chat", id="reset")
                 yield Button("Unload", id="unload")
+                yield Button("History", id="history")
                 yield Button("Commands", id="commands")
         yield Footer()
 
     def on_mount(self) -> None:
+        if self._pending is not None:
+            self._restore(self._pending)
+            self._pending = None
         ref = self.ref()
         if ref is None or not is_ready(ref, False, self.app.settings.model_path):
             self.set_status(
@@ -698,7 +804,8 @@ class ChatScreen(DentScreen):
         self.start_model()
 
     def on_unmount(self) -> None:
-        # Leaving the chat unloads the model, even if it was still loading.
+        # Leaving the chat saves it and unloads the model, even if it was still loading.
+        self._save_chat()
         self._closed = True
         self._stop_reply.set()
         self.app.stop_chat_server()
@@ -874,6 +981,7 @@ class ChatScreen(DentScreen):
             {"role": "user", "content": "Summary of our earlier conversation:\n" + summary},
             {"role": "assistant", "content": "Understood. I have the summary and will continue from it."},
         ]
+        self.app.call_from_thread(self._save_chat)
         self.app.call_from_thread(self._note, f"Compacted. The model now works from this summary:\n{summary}")
         self.app.call_from_thread(self._set_busy, False)
 
@@ -993,6 +1101,7 @@ class ChatScreen(DentScreen):
     def _finish_agent(self, widget: Static, final: str) -> None:
         if not self._closed:
             widget.update(f"[b]Model[/b]\n{escape(final)}")
+            self._save_chat()
         self.busy = False
         self.query_one("#stop", Button).disabled = True
         prompt = self.query_one("#prompt", Input)
@@ -1045,11 +1154,96 @@ class ChatScreen(DentScreen):
             self.history.append({"role": "assistant", "content": reply})
         else:
             widget.update("[b]Model[/b]\n(no reply)")
+        self._save_chat()
         self.busy = False
         self.query_one("#stop", Button).disabled = True
         prompt = self.query_one("#prompt", Input)
         prompt.disabled = False
         prompt.focus()
+
+    # ---- saved conversations ----
+
+    def _clear_view(self) -> None:
+        self.history.clear()
+        self.chat_id = None
+        self.title = ""
+        self.created = None
+        self.query_one("#messages", VerticalScroll).remove_children()
+
+    def _save_chat(self) -> None:
+        """Save the conversation to disk. Only exchanges with a user message are kept."""
+        if not convs.visible_messages(self.history):
+            return
+        if self.chat_id is None:
+            self.chat_id = convs.new_id()
+            first = next(m["content"] for m in self.history if m["role"] == "user")
+            self.title = convs.title_from(first)
+            self.created = datetime.now().isoformat(timespec="seconds")
+        try:
+            workspace = self.query_one("#workspace", Input).value
+        except Exception:
+            workspace = os.getcwd()
+        convs.save({
+            "id": self.chat_id, "title": self.title, "created": self.created,
+            "which": self.which, "ref": self.ref(), "history": self.history,
+            "workspace": workspace, "extra_dirs": [str(d) for d in self.extra_dirs],
+            "agent": self._agent_on(),
+        })
+
+    def _agent_on(self) -> bool:
+        try:
+            return self.query_one("#agent-on", Checkbox).value
+        except Exception:
+            return False
+
+    def _restore(self, conv: dict) -> None:
+        """Show a saved conversation: its messages, model, agent setting and folders."""
+        self._clear_view()
+        self.chat_id = conv["id"]
+        self.title = conv.get("title", "")
+        self.created = conv.get("created")
+        self.history = list(conv.get("history", []))
+        self.extra_dirs = [Path(d) for d in conv.get("extra_dirs", [])]
+        self.which = conv.get("which") if conv.get("which") in ("base", "higher") else "base"
+        if self.which == "higher" and not self.app.settings.higher_model:
+            self.which = "base"
+        self.query_one("#switch", Button).label = "Use base model" if self.which == "higher" else "Use higher model"
+        self.query_one("#agent-on", Checkbox).value = bool(conv.get("agent"))
+        self.query_one("#workspace", Input).value = conv.get("workspace") or os.getcwd()
+        for m in convs.visible_messages(self.history):
+            self.add_message("You" if m["role"] == "user" else "Model", m["content"])
+
+    @on(Button.Pressed, "#history")
+    def show_history(self) -> None:
+        self.cmd_history("")
+
+    def cmd_history(self, arg: str) -> None:
+        if self.busy:
+            self._note("Wait for the reply to finish, or press Stop, then open the history.")
+            return
+        self.app.push_screen(ConversationsScreen(), self._open_saved)
+
+    def _open_saved(self, conversation_id: str | None) -> None:
+        if not conversation_id:
+            return
+        conv = convs.load(conversation_id)
+        if conv is None:
+            self._note("That conversation could not be read. It may have been deleted.")
+            return
+        self._save_chat()
+        self._restore(conv)
+        self._note(f"Opened \"{conv.get('title') or 'conversation'}\".")
+        ref = self.ref()
+        if ref is None or not is_ready(ref, False, self.app.settings.model_path):
+            self._set_ready(False, "This conversation's model is not downloaded. Download it, then open again.")
+            return
+        target = chat_file(ref, self.app.settings.model_path)
+        loaded = self.app.chat_server
+        if loaded is not None and Path(loaded.model_file) == target:
+            self._set_ready(True, f"{display_name(ref)} is ready. Type a message below.")
+        else:
+            self._set_ready(False, f"Loading {display_name(ref)}...")
+            self.start_model()
 
     @on(Button.Pressed, "#commands")
     def show_commands(self) -> None:
@@ -1061,8 +1255,8 @@ class ChatScreen(DentScreen):
 
     @on(Button.Pressed, "#reset")
     def new_chat(self) -> None:
-        self.history.clear()
-        self.query_one("#messages", VerticalScroll).remove_children()
+        self._save_chat()
+        self._clear_view()
 
     @on(Button.Pressed, "#switch")
     def switch_model(self) -> None:
@@ -1094,6 +1288,7 @@ TYPED_COMMANDS = {
     "copy": ChatScreen.cmd_copy, "compact": ChatScreen.cmd_compact, "undo": ChatScreen.cmd_undo,
     "plan": ChatScreen.cmd_plan, "permissions": ChatScreen.cmd_permissions,
     "add-dir": ChatScreen.cmd_add_dir, "doctor": ChatScreen.cmd_doctor, "config": ChatScreen.cmd_config,
+    "history": ChatScreen.cmd_history,
 }
 ALWAYS_ALLOWED = {"help", "status", "copy", "permissions", "plan", "doctor", "config", "export", "add-dir"}
 
