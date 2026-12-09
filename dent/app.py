@@ -717,9 +717,12 @@ class ChatScreen(DentScreen):
             self.app.call_from_thread(self._finish_reply, widget, reply)
 
     def _set_error(self, text: str) -> None:
-        self.set_status(f"Error: {text}")
+        if not self._closed:
+            self.set_status(f"Error: {text}")
 
     def _finish_reply(self, widget: Static, reply: str) -> None:
+        if self._closed:
+            return
         if reply:
             self.history.append({"role": "assistant", "content": reply})
         else:
