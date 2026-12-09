@@ -12,13 +12,28 @@ def test_chat_path_must_be_an_existing_gguf(tmp_path):
     assert check_chat_path(str(model)) is None
 
 
-def test_image_folder_needs_all_three_files(tmp_path):
-    assert "No folder" in check_image_path(str(tmp_path / "nope"))
+def test_image_folder_needs_a_complete_family(tmp_path):
+    assert "No file or folder" in check_image_path(str(tmp_path / "nope"))
     (tmp_path / "z-image-turbo-Q5_K_S.gguf").write_bytes(b"x")
-    assert "missing" in check_image_path(str(tmp_path))
+    assert "missing image model files" in check_image_path(str(tmp_path))
     (tmp_path / "Qwen3-4B-Q5_K_M.gguf").write_bytes(b"x")
     (tmp_path / "ae.safetensors").write_bytes(b"x")
     assert check_image_path(str(tmp_path)) is None
+
+
+def test_flux_folder_is_accepted(tmp_path):
+    for name in ("flux1-schnell-Q4_K_S.gguf", "clip_l.safetensors", "t5xxl_fp8_e4m3fn.safetensors", "ae.safetensors"):
+        (tmp_path / name).write_bytes(b"x")
+    assert check_image_path(str(tmp_path)) is None
+
+
+def test_single_checkpoint_file_is_accepted(tmp_path):
+    checkpoint = tmp_path / "v1-5-pruned-emaonly.safetensors"
+    checkpoint.write_bytes(b"x")
+    assert check_image_path(str(checkpoint)) is None
+    notes = tmp_path / "notes.txt"
+    notes.write_text("x")
+    assert "not a model checkpoint" in check_image_path(str(notes))
 
 
 def test_refs_round_trip():

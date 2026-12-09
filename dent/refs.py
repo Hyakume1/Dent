@@ -17,12 +17,13 @@ from .download import destination, is_present
 CATALOG = "catalog:"
 PATH = "path:"
 
-# The three files an image model needs, matched by name inside a user's folder.
-IMAGE_FILE_PATTERNS = {
-    "diffusion": ("z-image", ".gguf"),
-    "text encoder": ("qwen3-4b", ".gguf"),
-    "vae": ("ae.safetensors", None),
+# Files that identify a folder as a set of image model files, by family.
+# A family matches when every (name fragment, suffix) pair is found in the folder.
+IMAGE_FAMILIES = {
+    "Z-Image": (("z-image", ".gguf"), ("qwen3-4b", ".gguf"), ("ae.safetensors", None)),
+    "FLUX": (("flux1-schnell", ".gguf"), ("clip_l", ".safetensors"), ("t5xxl", ".safetensors"), ("ae.safetensors", None)),
 }
+CHECKPOINT_SUFFIXES = (".safetensors", ".ckpt")  # a single-file Stable Diffusion model
 
 
 def catalog_ref(key: str) -> str:
@@ -70,22 +71,26 @@ def check_chat_path(text: str) -> str | None:
 
 
 def check_image_path(text: str) -> str | None:
-    """None if the folder holds the three image files, else what is missing."""
-    folder = Path(text).expanduser()
-    if not folder.is_dir():
-        return f"No folder at {folder}."
-    names = [p.name.lower() for p in folder.iterdir() if p.is_file()]
-    missing = []
-    for role, (needle, suffix) in IMAGE_FILE_PATTERNS.items():
-        found = any(
-            needle in n and (suffix is None or n.endswith(suffix))
-            for n in names
-        )
-        if not found:
-            missing.append(role)
-    if missing:
-        return f"{folder} is missing the image {', '.join(missing)} file(s)."
-    return None
+    """None if the path is a usable image model: a single checkpoint file, or a folder of files
+    for one of IMAGE_FAMILIES. Otherwise a sentence about what is missing."""
+    path = Path(text).expanduser()
+    if path.is_file():
+        if path.suffix.lower() in CHECKPOINT_SUFFIXES:
+            return None
+        return f"{path.name} is not a model checkpoint (.safetensors or .ckpt)."
+    if not path.is_dir():
+        return f"No file or folder at {path}."
+    names = [p.name.lower() for p in path.iterdir() if p.is_file()]
+    options = []
+    for family, needles in IMAGE_FAMILIES.items():
+        missing = [
+            fragment for fragment, suffix in needles
+            if not any(fragment in n and (suffix is None or n.endswith(suffix)) for n in names)
+        ]
+        if not missing:
+            return None
+        options.append(f"{family} needs {', '.join(missing)}")
+    return f"{path} is missing image model files ({'; or '.join(options)}), or give one .safetensors checkpoint."
 
 
 @dataclass(frozen=True)
