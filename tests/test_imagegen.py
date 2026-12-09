@@ -127,8 +127,9 @@ def test_sd15_sizes_are_native_and_sdxl_is_large(tmp_path):
     small = image_files(f"path:{ckpt}", tmp_path)
     assert image_size(small, "square") == (512, 512)
     assert image_size(small, "portrait") == (512, 768)
-    xl = image_files(f"path:{tmp_path / 'sd_xl_base.safetensors'}", tmp_path) if False else None
-    assert xl is None
+    xl_file = tmp_path / "sd_xl_base_1.0.safetensors"
+    xl_file.write_bytes(b"x")
+    assert image_size(image_files(f"path:{xl_file}", tmp_path), "square") == (1024, 1024)
 
 
 def test_generate_writes_the_picture(tmp_path, fake_sd):
@@ -268,7 +269,8 @@ def test_the_chat_model_is_unloaded_for_the_picture_and_loaded_again(tmp_path, m
 
     asyncio.run(run())
     assert (ws / "images" / "fox.png").read_bytes().startswith(b"\x89PNG")
-    assert events == ["stop", ("load", "base")] or events[0] == "stop" and events[-1] == ("load", "base")
+    # the trailing "stop" is the app shutting down, which stops the reloaded server
+    assert events[:2] == ["stop", ("load", "base")]
 
 
 def test_the_chat_model_comes_back_even_when_the_picture_fails(tmp_path, monkeypatch, fake_sd):
@@ -283,7 +285,7 @@ def test_the_chat_model_comes_back_even_when_the_picture_fails(tmp_path, monkeyp
                 await asyncio.to_thread(scr._make_image, {"prompt": "FAIL", "file": "a.png"}, [ws])
 
     asyncio.run(run())
-    assert events[-1] == ("load", "base")
+    assert events[:2] == ["stop", ("load", "base")]
 
 
 def test_a_reference_outside_the_workspace_is_refused(tmp_path, monkeypatch, fake_sd):
