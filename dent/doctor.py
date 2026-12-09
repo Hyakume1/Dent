@@ -62,8 +62,13 @@ def run_checks() -> list[tuple[str, bool, bool, str]]:
                         f"version {version}" if version else "missing: pip install -e ."))
 
     cmake = _tool_version("cmake")
-    results.append(("cmake 3.14 or newer", cmake is not None, True,
-                    cmake or "missing: needed to build llama.cpp"))
+    cmake_number = None
+    if cmake:
+        words = cmake.split()
+        cmake_number = next((w for w in words if w[:1].isdigit()), None)
+    cmake_ok = bool(cmake_number) and tuple(int(x) for x in cmake_number.split(".")[:2] if x.isdigit()) >= (3, 14)
+    results.append(("cmake 3.14 or newer", cmake_ok, True,
+                    cmake if cmake_ok else ("too old: " + (cmake or "") if cmake else "missing: needed to build llama.cpp")))
     results.append(("git", shutil.which("git") is not None, True,
                     _tool_version("git") or "missing: needed to download llama.cpp"))
     results.append(("C++ compiler (g++ or clang++)", _has_compiler(), True,
