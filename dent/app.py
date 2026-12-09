@@ -1159,6 +1159,7 @@ class ChatScreen(DentScreen):
             self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
         previous = self.which
         final = ""
+        status = "Overclock did not finish. Press Load model to bring the model back."
         try:
             note(f"Overclock: unloading the {previous} model and loading the higher model for this task.")
             self._load_blocking("higher")
@@ -1171,10 +1172,13 @@ class ChatScreen(DentScreen):
                 final = "(stopped)"
             note(f"Overclock finished. Unloading the higher model and loading the {previous} model back.")
             self._load_blocking(previous)
+            status = f"Back on the {previous} model: {display_name(self.ref())} is ready."
             note(f"Back on the {previous} model.")
         except ChatError as e:
             final = f"Error: {e}"
         self.app.call_from_thread(self._finish_agent, widget, final)
+        ready = status.startswith("Back on")
+        self.app.call_from_thread(self._set_ready, ready, status)
 
     def _finish_agent(self, widget: Static, final: str) -> None:
         if not self._closed:
