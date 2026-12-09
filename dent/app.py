@@ -1193,7 +1193,8 @@ class ChatScreen(DentScreen):
             self.history.insert(0, {"role": "system", "content": SYSTEM_PROMPT.format(workspace=roots[0])})
         fast = self.which
         final = ""
-        status = f"Back on the {fast} model: {display_name(self.ref())} is ready."
+        ready = False
+        status = "Overclock did not finish. Press Load model to bring the model back."
         try:
             # 0. a long conversation is summarized on the fast model first: the strong model is slow to write
             if self.app.chat_server is not None and sum(len(m.get("content") or "") for m in self.history) > 8000:
@@ -1222,15 +1223,17 @@ class ChatScreen(DentScreen):
                     request = "Revise the plan with these changes, same format: " + changes
             if choice == "stop":
                 final = "(stopped)"
+                ready = True
                 status = f"Stopped after the plan. Still on the {self.which} model. Use /model {fast} to go back."
             else:
                 # 2. the fast model implements (or the strong one, if you chose to keep it)
                 if choice == "implement":
                     note(f"Plan approved. Switching to the {fast} model to implement it.")
                     self._load_blocking(fast)
-                    status = f"Implemented on the {fast} model: {display_name(self.ref())} is ready."
                 else:
                     note("Plan approved. Implementing it on the higher model.")
+                ready = True
+                status = f"Implemented on the {self.which} model: {display_name(self.ref())} is ready."
                 self.history.append({"role": "user", "content":
                     "The plan is approved. Implement it now, step by step, using the tools. Verify the "
                     "result before you say it works.\nTask: " + task})
@@ -1241,7 +1244,7 @@ class ChatScreen(DentScreen):
             final = f"Error: {e}"
             status = "The model is not loaded after Overclock. Press Load model to bring it back."
         self.app.call_from_thread(self._finish_agent, widget, final)
-        self.app.call_from_thread(self._set_ready, status.startswith(("Implemented", "Back")), status)
+        self.app.call_from_thread(self._set_ready, ready, status)
 
     def _ask_plan(self, plan: str, fast: str) -> tuple[str, str]:
         """Called from the worker: shows the plan and waits for implement, revise, or stop."""
