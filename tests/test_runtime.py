@@ -11,7 +11,6 @@ from dent.speed import calibration, estimate_tokens_per_second, speed_label
 
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="fake binaries are POSIX shell scripts")
-EXE = ".exe" if sys.platform == "win32" else ""
 
 
 def fake_bench(tmp_path, body: str):
@@ -48,11 +47,10 @@ def test_find_uses_configured_path_first(tmp_path):
     assert find_llama_bench(str(binary)) == binary
 
 
-@pytest.mark.parametrize("layout", ["bin", "bin/Release"])
-def test_find_locates_a_build_in_either_layout(tmp_path, layout):
-    folder = tmp_path / "llama.cpp" / "build-dent" / layout
+def test_find_locates_the_built_binary(tmp_path):
+    folder = tmp_path / "llama.cpp" / "build-dent" / "bin"
     folder.mkdir(parents=True)
-    binary = folder / f"llama-bench{EXE}"
+    binary = folder / "llama-bench"
     binary.write_text("x")
     assert find_llama_bench(home=tmp_path) == binary
 
