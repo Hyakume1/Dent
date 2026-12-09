@@ -18,7 +18,7 @@ def test_owner_machine_gets_the_owners_own_pair():
     rec = recommend(nvidia(ram=31.3, vram=12))
     assert rec.base.key == "qwen36-35b-a3b-ud-q4"
     assert rec.higher.key == "qwen38-27b-q4"
-    assert rec.image.key == "zimage-turbo-q5"
+    assert rec.image.key == "flux-schnell-q4"  # best quality that fits 12 GiB
     assert rec.base_tokens_per_second >= BASE_MIN_TOKENS
     assert HIGHER_MIN_TOKENS <= rec.higher_tokens_per_second < BASE_MIN_TOKENS
 
@@ -48,10 +48,10 @@ def test_base_is_fast_on_every_machine_that_can_run_one():
         assert rec.base_tokens_per_second >= BASE_MIN_TOKENS
 
 
-def test_no_gpu_skips_images_and_says_so():
+def test_no_gpu_leaves_image_generation_off_and_says_it_is_optional():
     rec = recommend(hw(ram=16))
     assert rec.image is None
-    assert any("Image generation is skipped" in n for n in rec.notes)
+    assert any("optional" in n for n in rec.notes)
 
 
 def test_low_ram_no_gpu_gets_a_small_model():
@@ -72,6 +72,14 @@ def test_apple_unified_memory_counts_as_gpu_memory():
     assert chat_fit(rec.base, hw(ram=16, vram=11.2, unified=True)).usable
 
 
+def test_image_models_cover_each_hardware_tier():
+    from dent.recommend import best_image_model
+    tiers = {4: "sd15", 6: "zimage-turbo-q4", 10: "flux-schnell-q4", 16: "flux-schnell-q8"}
+    for vram, key in tiers.items():
+        assert best_image_model(nvidia(ram=32, vram=vram)).key == key, vram
+    assert best_image_model(hw(ram=32)) is None  # no GPU: optional and off
+
+
 def test_image_fit_thresholds():
     assert image_fit(image_model("zimage-turbo-q5"), hw(ram=32, vram=9.9)).level == "no"
     assert image_fit(image_model("zimage-turbo-q5"), hw(ram=32, vram=10)).level == "gpu"
@@ -83,8 +91,8 @@ def test_manual_override_replaces_detected_vram():
     typed = detected.with_override(16)
     assert typed.vram_gib == 16
     assert typed.gpu_is_manual
-    assert recommend(typed).image.key == "zimage-turbo-q5"
-    assert recommend(detected).image.key == "zimage-turbo-q4"
+    assert recommend(typed).image.key == "flux-schnell-q4"      # 16 GiB: FLUX Q4 is the best at 10+ GiB
+    assert recommend(detected).image.key == "zimage-turbo-q4"   # 8 GiB: Z-Image Q4 is the best at 6-9 GiB
 
 
 def test_every_catalog_entry_has_a_url_and_positive_size():
